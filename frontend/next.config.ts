@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
+// Production build configuration for Vercel (Root Directory: frontend)
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
