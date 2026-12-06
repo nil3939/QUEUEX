@@ -20,7 +20,8 @@
   - Frontend typecheck (`npm run typecheck`): **PASSED** (0 errors).
   - Frontend production build (`npm run build`): **PASSED** (Next.js 15.5.29, 31 routes compiled, 0 errors).
 
-## Blocked / Pending External User Configuration
-- **Live Supabase PostgreSQL RLS Execution**: NOT RUN locally because real `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` project credentials have not been supplied yet. SQL migrations and RLS policies are written and ready under `supabase/migrations/`.
-- **Live Vercel & Container Deployment**: NOT DEPLOYED yet (requires user's GitHub/Vercel/container host accounts and production secrets).
+## Live Deployment Status
+- **Frontend (Vercel):** `https://queuex-gamma.vercel.app` (Next.js App Router, auto-deployed from `nil3939/QUEUEX` `main`, all 5 production environment variables configured).
+- **Backend (Render):** `https://queuex-backend-w2i8.onrender.com` (FastAPI Docker service deployed via `render.yaml`, connected to Supabase project `gxojsrmgdwozgufmxopl`).
+- **Database & Auth (Supabase):** `https://gxojsrmgdwozgufmxopl.supabase.co` (11 tables + RLS + Auth triggers applied; Site URL & Redirect URLs configured).
 - **Optional Phase 2 Items Not Implemented**: PDF report export (CSV export is implemented), in-app notification center, and Redis multi-instance WebSocket pub/sub.
