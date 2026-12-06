@@ -1,0 +1,21 @@
+-- QueueX V3 — Development Bootstrap Reference (NON-PRODUCTION)
+-- NEVER hardcode or commit a production Admin password.
+--
+-- HOW TO BOOTSTRAP THE FIRST ADMIN SAFELY:
+-- 1. Register your initial account through the normal /sign-up flow and verify your email.
+-- 2. In the Supabase SQL Editor (trusted server-side console), run:
+--
+--    UPDATE public.user_roles
+--    SET role = 'admin',
+--        assigned_at = NOW(),
+--        reason = 'Initial platform admin bootstrap'
+--    WHERE user_id = (
+--      SELECT id FROM auth.users WHERE email = 'your-admin-email@university.edu'
+--    );
+--
+--    INSERT INTO public.audit_logs (actor_id, action, target_type, target_id, reason, metadata)
+--    SELECT id, 'ADMIN_BOOTSTRAP', 'user', id::text, 'Initial platform admin bootstrap', '{"new_role":"admin"}'::jsonb
+--    FROM auth.users WHERE email = 'your-admin-email@university.edu';
+--
+-- After the first Admin exists, promote/demote Operators from /admin/users so every
+-- role change is recorded in public.audit_logs automatically.

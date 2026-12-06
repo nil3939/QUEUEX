@@ -1,0 +1,201 @@
+from __future__ import annotations
+
+import copy
+import random
+from typing import Optional
+
+from .models import Packet, PacketType, PresetType, SlotLayout
+
+EMERGENCY_POOL: list[PacketType] = ["hospital", "fire", "police", "emergency_search"]
+
+
+def derive_slot_layout(bandwidth_mbps: int) -> SlotLayout:
+    total_slots = bandwidth_mbps // 5
+    reserved_slots = max(1, round(0.20 * total_slots))
+    normal_slots = total_slots - reserved_slots
+    reserved_percent = round((reserved_slots / total_slots) * 100) if total_slots else 0
+    formula_text = f"{bandwidth_mbps} Mbps ÷ 5 = {total_slots} slots"
+    return SlotLayout(
+        bandwidth_mbps=bandwidth_mbps,
+        total_slots=total_slots,
+        reserved_slots=reserved_slots,
+        normal_slots=normal_slots,
+        reserved_percent=reserved_percent,
+        formula_text=formula_text,
+    )
+
+
+def _generate_starvation_workload(seed: int, size: int, users: int) -> list[Packet]:
+    """Deterministic workload engineered to demonstrate starvation under PRIORITY
+    and aging rescue under ASPS on the exact same source workload."""
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    # Early low-priority longer-burst packets (burst=4)
+    for i in range(1, 5):
+        arrival = i - 1
+        burst = 4
+        deadline = arrival + burst + 10
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=arrival,
+                burst=burst,
+                remaining=burst,
+                priority=1,
+                size_kb=rng.randint(600, 1400),
+                deadline=deadline,
+                type="normal",
+                owner=f"U{((i - 1) % users) + 1}",
+                is_emergency=False,
+            )
+        )
+
+    # Sustained stream of priority-5 packets arriving frequently
+    now = 1
+    for i in range(5, size + 1):
+        gap = rng.choices([1, 2], weights=[65, 35])[0]
+        now += gap
+        burst = rng.randint(4, 5)
+        priority = 5 if i <= min(size, 32) else rng.randint(4, 5)
+        slack = rng.randint(6, 12)
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=rng.randint(128, 1200),
+                deadline=now + burst + slack,
+                type="normal",
+                owner=f"U{rng.randint(1, users)}",
+                is_emergency=False,
+            )
+        )
+    return packets
+
+
+def _generate_emergency_drill_workload(seed: int, size: int, users: int) -> list[Packet]:
+    """Deterministic workload with hospital/fire/police packets whose slack at arrival
+    satisfies (deadline - arrival <= 5) so automatic DETECT triggers the emergency lane.
+    Note: is_emergency is ALWAYS False in the generator."""
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    now = 0
+    for i in range(1, size + 1):
+        if i > 1:
+            now += rng.choices([0, 1, 2], weights=[35, 45, 20])[0]
+        is_emg_candidate = (i in {3, 7, 12, 18, 25, 31}) or (rng.random() < 0.18)
+        if is_emg_candidate:
+            ptype: PacketType = rng.choice(["hospital", "fire", "police", "emergency_search"])
+            burst = rng.randint(1, 3)
+            # Ensure deadline - arrival <= 5 so DETECT triggers at arrival
+            slack = rng.randint(1, max(1, 5 - burst))
+            priority = rng.randint(4, 5)
+        else:
+            ptype = "normal"
+            burst = rng.randint(1, 5)
+            slack = rng.randint(3, 10)
+            priority = rng.randint(1, 5)
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=rng.randint(64, 1500),
+                deadline=now + burst + slack,
+                type=ptype,
+                owner=f"U{rng.randint(1, users)}",
+                is_emergency=False,
+            )
+        )
+    return packets
+
+
+def generate_workload(
+    seed: int,
+    size: int,
+    users: int,
+    preset: Optional[PresetType] = None,
+) -> list[Packet]:
+    """Deterministically generate a packet workload using random.Random(seed).
+    is_emergency is NEVER set here; the engine's DETECT stage evaluates emergency rules."""
+    if preset == "starvation":
+        return _generate_starvation_workload(seed, size, users)
+    if preset == "emergency_drill":
+        return _generate_emergency_drill_workload(seed, size, users)
+
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    now = 0
+
+    for i in range(1, size + 1):
+        if i > 1:
+            if users >= 20:
+                gap = rng.choices([0, 1, 2], weights=[58, 37, 5])[0]
+            elif users >= 12:
+                gap = rng.choices([0, 1, 2], weights=[40, 40, 20])[0]
+            else:
+                gap = rng.randint(0, 2)
+            now += gap
+
+        burst = rng.randint(1, 5)
+        priority = rng.randint(1, 5)
+        size_kb = rng.randint(64, 1500)
+
+        if rng.random() < 0.85:
+            ptype: PacketType = "normal"
+            slack = rng.randint(3, 10)
+        else:
+            ptype = rng.choice(EMERGENCY_POOL)
+            slack = rng.randint(1, 3)
+
+        deadline = now + burst + slack
+        owner = f"U{rng.randint(1, users)}"
+
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=size_kb,
+                deadline=deadline,
+                type=ptype,
+                owner=owner,
+                is_emergency=False,
+            )
+        )
+
+    return packets
+
+
+def generate_live_packet(rng: random.Random, packet_num: int, now: int, users: int) -> Packet:
+    burst = rng.randint(1, 5)
+    priority = rng.randint(1, 5)
+    size_kb = rng.randint(64, 1500)
+    if rng.random() < 0.85:
+        ptype: PacketType = "normal"
+        slack = rng.randint(3, 10)
+    else:
+        ptype = rng.choice(EMERGENCY_POOL)
+        slack = rng.randint(1, 3)
+    return Packet(
+        id=f"P{packet_num}",
+        arrival=now,
+        burst=burst,
+        remaining=burst,
+        priority=priority,
+        size_kb=size_kb,
+        deadline=now + burst + slack,
+        type=ptype,
+        owner=f"U{rng.randint(1, users)}",
+        is_emergency=False,
+    )
+
+
+def clone_workload(source: list[Packet]) -> list[Packet]:
+    return [copy.deepcopy(p) for p in source]

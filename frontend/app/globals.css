@@ -1,0 +1,80 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-ivory: #F6F3EC;
+  --bg-card: #FFFEFA;
+  --bg-surface: #F1EEE6;
+  --bg-input: #FAF8F2;
+  --border-warm: #E5DED1;
+  --divider-warm: #EEE8DE;
+  --ink-primary: #292D2B;
+  --ink-secondary: #73766F;
+  --ink-muted: #96958C;
+  --teal-primary: #147D72;
+  --teal-hover: #10685F;
+  --teal-soft: #E6F3EF;
+  --amber-primary: #C98632;
+  --amber-burnt: #B96D2C;
+  --critical-coral: #B94D55;
+  --success-green: #23845B;
+}
+
+html,
+body {
+  background-color: var(--bg-ivory);
+  color: var(--ink-primary);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  .qx-card {
+    @apply bg-card border border-warm-border rounded-card shadow-warm;
+  }
+
+  .qx-surface {
+    @apply bg-surface border border-warm-border rounded-control;
+  }
+
+  .qx-input {
+    @apply bg-input border border-warm-border rounded-control px-3 py-2 text-sm text-charcoal
+           focus:outline-none focus:ring-2 focus:ring-teal/30 focus:border-teal transition;
+  }
+
+  .qx-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 bg-teal hover:bg-teal-hover text-white
+           font-medium text-sm px-4 py-2 rounded-control transition disabled:opacity-50 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-teal/40;
+  }
+
+  .qx-btn-amber {
+    @apply inline-flex items-center justify-center gap-2 bg-amberwarm-burnt hover:bg-amberwarm text-white
+           font-medium text-sm px-4 py-2 rounded-control transition disabled:opacity-50 disabled:cursor-not-allowed
+           focus:outline-none focus:ring-2 focus:ring-amberwarm/40;
+  }
+
+  .qx-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 bg-card hover:bg-surface text-charcoal
+           border border-warm-border font-medium text-sm px-4 py-2 rounded-control transition
+           disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-teal/30;
+  }
+
+  .qx-btn-teal-soft {
+    @apply inline-flex items-center justify-center gap-2 bg-teal-soft hover:bg-teal-soft/80 text-teal
+           border border-teal-border font-medium text-sm px-4 py-2 rounded-control transition
+           disabled:opacity-45 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-teal/30;
+  }
+
+  .qx-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 bg-status-critical-soft hover:bg-status-critical/15
+           text-status-critical border border-status-critical/30 font-medium text-sm px-4 py-2 rounded-control transition
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+}

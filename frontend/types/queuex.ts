@@ -1,0 +1,231 @@
+export type PolicyType = "FCFS" | "SJF" | "RR" | "PRIORITY" | "ASPS";
+export type RunMode = "replay" | "live";
+export type RunStatus = "idle" | "running" | "paused" | "completed" | "failed" | "cancelled";
+export type PacketType = "normal" | "hospital" | "fire" | "police" | "emergency_search";
+export type PacketStatus = "waiting" | "running" | "completed" | "missed" | "dropped";
+export type PlatformRole = "user" | "operator" | "admin" | "guest";
+export type AccountStatus = "active" | "suspended" | "pending";
+export type SpeedType = "1x" | "2x" | "4x" | "instant";
+export type PresetType = "normal" | "heavy_flood" | "starvation" | "emergency_drill";
+export type DiskDirection = "right" | "left";
+
+export interface SlotLayout {
+  bandwidth_mbps: number;
+  total_slots: number;
+  reserved_slots: number;
+  normal_slots: number;
+  reserved_percent: number;
+  formula_text: string;
+}
+
+export interface SimConfig {
+  users: number;
+  bandwidth_mbps: number;
+  workers: number;
+  workload_size: number;
+  seed: number;
+  policy: PolicyType;
+  mode: RunMode;
+  speed: SpeedType;
+  quantum: number;
+  runs: number;
+  preset?: PresetType | null;
+}
+
+export interface Packet {
+  id: string;
+  arrival: number;
+  burst: number;
+  remaining: number;
+  priority: number;
+  size_kb: number;
+  deadline: number;
+  type: PacketType;
+  owner: string;
+  is_emergency: boolean;
+  start: number | null;
+  finish: number | null;
+  status: PacketStatus;
+  drop_reason?: string | null;
+  asps_score?: number | null;
+  asps_breakdown?: Record<string, number> | null;
+  slot_id?: string | null;
+  pick_reason?: string | null;
+}
+
+export interface BufferSlotState {
+  slot_id: string;
+  index: number;
+  reserved: boolean;
+  occupied: boolean;
+  packet_id?: string | null;
+  packet_priority?: number | null;
+  packet_type?: PacketType | null;
+  is_emergency: boolean;
+  size_kb?: number | null;
+}
+
+export interface WorkerState {
+  worker_id: string;
+  is_reserved: boolean;
+  state: "Idle" | "Busy" | "Standby" | "Active";
+  packet_id?: string | null;
+  packet_priority?: number | null;
+  packet_burst?: number | null;
+  remaining_ticks: number;
+  quantum_used: number;
+  is_emergency: boolean;
+}
+
+export interface GanttSegment {
+  worker_id: string;
+  packet_id: string;
+  start_tick: number;
+  end_tick: number;
+  policy: PolicyType;
+  is_emergency: boolean;
+  priority: number;
+}
+
+export interface SimulationEvent {
+  seq: number;
+  tick: number;
+  kind: string;
+  packet_id?: string | null;
+  worker_id?: string | null;
+  message: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface FairnessState {
+  longest_low_priority_wait: number;
+  responsible_packet_id?: string | null;
+  status: "green" | "amber" | "red";
+}
+
+export interface MetricsSnapshot {
+  completed: number;
+  on_time: number;
+  dropped: number;
+  deadline_miss: number;
+  avg_wait: number;
+  avg_turnaround: number;
+  starved_count: number;
+  combined_score: number;
+  total_arrived: number;
+  in_flight: number;
+}
+
+export interface EmergencyState {
+  active: boolean;
+  countdown: number;
+  activated_tick?: number | null;
+  expires_at_tick?: number | null;
+  trigger_packet_id?: string | null;
+  trigger_type?: string | null;
+  trigger_owner?: string | null;
+  manual_override: boolean;
+  reserved_used: number;
+  reserved_total: number;
+  reserved_worker_state: string;
+}
+
+export interface BankerSafeStep {
+  step: number;
+  worker_id: string;
+  need: Record<string, number>;
+  work_before: Record<string, number>;
+  work_after: Record<string, number>;
+}
+
+export interface WaitForEdge {
+  source: string;
+  target: string;
+  resource: string;
+}
+
+export interface BankerState {
+  safe: boolean;
+  available: Record<string, number>;
+  total_resources: Record<string, number>;
+  allocation: Record<string, Record<string, number>>;
+  max_demand: Record<string, Record<string, number>>;
+  need: Record<string, Record<string, number>>;
+  safe_sequence: BankerSafeStep[];
+  wait_for_edges: WaitForEdge[];
+  cycle_detected: boolean;
+  cycle_path: string[];
+  last_recovery?: string | null;
+}
+
+export interface RunResultSummary {
+  id: string;
+  run_id: string;
+  simulation_id: string;
+  policy: PolicyType;
+  mode: RunMode;
+  completed: number;
+  avg_wait: number;
+  deadline_miss: number;
+  dropped: number;
+  combined_score: number;
+  repetitions: number;
+  created_at: string;
+}
+
+export interface WaitChartPoint {
+  tick: number;
+  avg_wait: number;
+}
+
+export interface SimulationSnapshot {
+  type: "snapshot";
+  simulation_id: string;
+  run_id: string;
+  owner_id: string;
+  shared_lab_session_id?: string | null;
+  seq: number;
+  tick: number;
+  status: RunStatus;
+  config: SimConfig;
+  slot_layout: SlotLayout;
+  buffer_slots: BufferSlotState[];
+  waiting_queue: Packet[];
+  workers: WorkerState[];
+  gantt: GanttSegment[];
+  metrics: MetricsSnapshot;
+  fairness: FairnessState;
+  emergency: EmergencyState;
+  banker: BankerState;
+  wait_history: WaitChartPoint[];
+  downside_events: SimulationEvent[];
+  events: SimulationEvent[];
+  can_add_result: boolean;
+  result_added: boolean;
+  narration: string;
+  admitted_trace_count: number;
+}
+
+export interface AutoRunProgress {
+  task_id: string;
+  simulation_id: string;
+  status: "running" | "completed" | "cancelled" | "failed";
+  current_policy?: PolicyType | null;
+  current_policy_index: number;
+  total_policies: number;
+  current_rep: number;
+  total_reps: number;
+  percent: number;
+  results: RunResultSummary[];
+  error?: string | null;
+}
+
+export interface VerifiedAccount {
+  id: string;
+  email: string;
+  fullName: string;
+  role: PlatformRole;
+  accountStatus: AccountStatus;
+  accessToken: string;
+}
