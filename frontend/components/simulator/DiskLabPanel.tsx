@@ -40,7 +40,7 @@ export function DiskLabPanel({ token }: { token: string }) {
         .map((x) => Number(x.trim()))
         .filter((x) => Number.isFinite(x) && x >= 0 && x <= 199);
       const res = await queuexApi.runDiskLab(token, queue, head, direction);
-      setResults((res.results as Record<string, DiskAlgoResult>) || {});
+      setResults(((res.algorithms ?? res.results) as Record<string, DiskAlgoResult>) || {});
       setStepIdx(0);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Disk Lab request failed.");
