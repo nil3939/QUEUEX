@@ -17,11 +17,13 @@ from .authorization import (
     assert_simulation_read_access,
     require_roles,
 )
+from .benchmark import run_ablation_study, run_benchmark_suite
 from .disk import run_disk_lab
 from .engine_manager import EngineManager
 from .models import (
     AdminRoleChangeRequest,
     AdminStatusChangeRequest,
+    BenchmarkRequest,
     CreateLabSessionRequest,
     CreateSimulationRequest,
     DiskLabRequest,
@@ -515,6 +517,36 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         limiter.check(f"disk-lab:{user.user_id}", max_requests=40, window_seconds=60)
         return run_disk_lab(body.queue, body.head, body.direction)
+
+    @app.post("/api/benchmarks/run")
+    async def run_asps_benchmark(
+        body: BenchmarkRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        limiter.check(f"bench:{user.user_id}", max_requests=10, window_seconds=120)
+        seeds = body.seeds[:10] if user.is_guest else body.seeds
+        return run_benchmark_suite(
+            workload=body.workload,
+            seeds=seeds,
+            workload_size=body.workload_size,
+            bandwidth_mbps=body.bandwidth_mbps,
+            workers=body.workers,
+        )
+
+    @app.post("/api/benchmarks/ablation")
+    async def run_asps_ablation(
+        body: BenchmarkRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        limiter.check(f"ablation:{user.user_id}", max_requests=10, window_seconds=120)
+        seeds = body.seeds[:10] if user.is_guest else body.seeds
+        return run_ablation_study(
+            workload=body.workload,
+            seeds=seeds,
+            workload_size=body.workload_size,
+            bandwidth_mbps=body.bandwidth_mbps,
+            workers=body.workers,
+        )
 
     @app.get("/api/protection")
     async def get_protection_matrix(user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:

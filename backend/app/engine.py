@@ -6,6 +6,7 @@ import threading
 import uuid
 from typing import Optional
 
+from .asps_v3 import AspsV3Config, AspsV3Controller
 from .banker import BankerController
 from .emergency import EmergencyController
 from .metrics import compute_fairness, compute_metrics
@@ -68,12 +69,15 @@ class SimulationEngine:
         owner_id: str,
         config: Optional[SimConfig] = None,
         shared_lab_session_id: Optional[str] = None,
+        asps_v3_config: Optional[AspsV3Config] = None,
     ) -> None:
         self.simulation_id = simulation_id
         self.owner_id = owner_id
         self.shared_lab_session_id = shared_lab_session_id
         self.config: SimConfig = config or SimConfig()
         self.slot_layout: SlotLayout = derive_slot_layout(self.config.bandwidth_mbps)
+        self.asps_v3 = AspsV3Controller(asps_v3_config)
+        self._busy_worker_ticks: int = 0
 
         # Immutable source workload for deterministic replay
         self._source_workload: list[Packet] = generate_workload(
@@ -206,6 +210,8 @@ class SimulationEngine:
         self._live_counter = 0
 
         self.emergency.reset(self.slot_layout.reserved_slots)
+        self.asps_v3.reset()
+        self._busy_worker_ticks = 0
         self.banker.reset(
             total_worker_slots=self.config.workers + 1,
             total_buffer_slots=self.slot_layout.total_slots,
@@ -264,6 +270,24 @@ class SimulationEngine:
             base.workers = 2
             base.workload_size = 40
             base.policy = "ASPS"
+        elif preset == "mixed":
+            base.users = 14
+            base.bandwidth_mbps = 50
+            base.workers = 2
+            base.workload_size = 50
+            base.policy = "ASPS_V3"
+        elif preset == "deadline_stress":
+            base.users = 16
+            base.bandwidth_mbps = 50
+            base.workers = 2
+            base.workload_size = 50
+            base.policy = "ASPS_V3"
+        elif preset == "long_burst":
+            base.users = 12
+            base.bandwidth_mbps = 50
+            base.workers = 2
+            base.workload_size = 50
+            base.policy = "ASPS_V3"
         self.update_config(base)
         return self.config
 
@@ -481,7 +505,7 @@ class SimulationEngine:
         )
         return cycle, recovery_msg
 
-    def step_tick(self) -> SimulationSnapshot:
+    def step_tick(self, emit_snapshot: bool = True) -> Optional[SimulationSnapshot]:
         """Execute exactly one deterministic simulation tick in the required 7-step order:
         1. ARRIVALS -> 2. DETECT -> 3. EXPIRE -> 4. PICK -> 5. RUN -> 6. COMPLETE -> 7. EMIT/PERSIST.
         """
@@ -605,6 +629,14 @@ class SimulationEngine:
                 if self.emergency.active and emg_waiting:
                     chosen = min(emg_waiting, key=lambda p: (p.deadline - self.tick, p.arrival, p.id))
                     reason = "Emergency lane precedence"
+                elif self.config.policy == "ASPS_V3":
+                    occ_ratio = occupied_count / max(1, self.slot_layout.total_slots)
+                    chosen, reason = self.asps_v3.select_packet(
+                        self._waiting_queue,
+                        self.tick,
+                        buffer_occupancy_ratio=occ_ratio,
+                        emergency_active=self.emergency.active,
+                    )
                 else:
                     chosen, reason = select_packet(self._waiting_queue, self.config.policy, self.tick)
 
@@ -632,6 +664,7 @@ class SimulationEngine:
                 w.remaining_ticks = chosen.remaining
                 w.quantum_used = 0
                 w.is_emergency = chosen.is_emergency
+                self.asps_v3.record_pick(chosen, self.tick)
                 self._emit(
                     "PICK",
                     f"{w.worker_id} picked {chosen.id} via {reason}",
@@ -652,6 +685,7 @@ class SimulationEngine:
             if pkt is None:
                 continue
 
+            self._busy_worker_ticks += 1
             self._record_gantt(w, pkt)
             pkt.remaining -= 1
             w.remaining_ticks = pkt.remaining
@@ -778,18 +812,19 @@ class SimulationEngine:
         ):
             self.status = "completed"
 
+        if not emit_snapshot:
+            return None
         return self.build_snapshot(tick_events=tick_events)
 
     def run_to_completion_instant(self, max_ticks: int = 5000) -> SimulationSnapshot:
         """Run replay mode to completion without sleep delays (for Auto Run & tests)."""
         if self.status == "idle":
             self.status = "running"
-        snap = self.build_snapshot()
         ticks_done = 0
         while self.status == "running" and ticks_done < max_ticks:
-            snap = self.step_tick()
+            self.step_tick(emit_snapshot=False)
             ticks_done += 1
-        return snap
+        return self.build_snapshot()
 
     def add_current_result(self) -> RunResultSummary:
         if self.config.mode != "replay":
@@ -868,6 +903,12 @@ class SimulationEngine:
     def build_snapshot(self, tick_events: Optional[list[SimulationEvent]] = None) -> SimulationSnapshot:
         metrics = compute_metrics(self._all_packets, self._waiting_queue, self.tick)
         fairness = compute_fairness(self._waiting_queue, self.tick)
+        if self.config.policy == "ASPS_V3" and self._waiting_queue:
+            avg_b = sum(p.remaining for p in self._waiting_queue) / len(self._waiting_queue)
+            for p in self._waiting_queue:
+                sc, bd = self.asps_v3.compute_packet_score(p, self.tick, queue_avg_burst=avg_b)
+                p.asps_score = sc
+                p.asps_breakdown = bd
         display_queue = sort_queue_for_display(self._waiting_queue, self.config.policy, self.tick)
         reserved_used = sum(1 for s in self._slots if s.reserved and s.occupied)
         rw_state = self._workers[-1].state if self._workers else "Standby"
@@ -903,4 +944,5 @@ class SimulationEngine:
             result_added=self.result_added,
             narration=_banglish_narration(recent_ev, self.config.policy),
             admitted_trace_count=len(self._admitted_trace),
+            asps_v3_telemetry=self.asps_v3.build_telemetry(self._all_packets, self._waiting_queue, self.tick),
         )

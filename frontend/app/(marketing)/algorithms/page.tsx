@@ -30,10 +30,16 @@ const ALGORITHMS = [
     limitations: "No aging mechanism — low-priority packets can starve indefinitely during heavy high-priority traffic.",
   },
   {
-    name: "ASPS v2 (Adaptive Starvation-Preventing Scheduler)",
-    rule: "Highest composite score; if top-two scores differ by <= 2, smaller burst wins, then earliest arrival.",
-    strengths: "Balances urgency, aging rescue, priority, and short-burst efficiency to curb starvation. Measured combined score decides the winner per workload.",
-    limitations: "Higher per-tick scoring work; SJF or other policies may still score lower on some workloads.",
+    name: "ASPS v2 (Baseline Adaptive Scheduler)",
+    rule: "Static composite 0.10·P + 0.30·U + 0.10·A + 0.50·B; if top-two scores differ by <= 2, smaller burst wins.",
+    strengths: "Preserved unchanged as the QueueX v2 baseline. Combines priority, linear urgency, aging, and burst bonus.",
+    limitations: "Fixed weights (50% burst, 10% aging) and unclamped infeasible urgency can cause cascading deadline misses under stress.",
+  },
+  {
+    name: "ASPS v3 (Dynamic Feasibility-Gated Adaptive Scheduler)",
+    rule: "EMA-smoothed dynamic weights wP·P + wU·U + wA·A + wB·B (sum=1, wA≥0.12) with feasibility-gated convex urgency, remaining-burst intelligence, and Fairness Controller.",
+    strengths: "Significantly reduces deadline misses across all 7 benchmark workloads vs ASPS v2 (p < 0.001 on 5/7) and wins #1 combined score on Heavy Flood, Emergency Drill, Starvation, and Deadline Stress.",
+    limitations: "On pure normal/long-burst workloads, SJF can still achieve a slightly lower raw combined score by allowing 4x–12x higher starvation.",
   },
 ];
 

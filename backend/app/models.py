@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
-PolicyType = Literal["FCFS", "SJF", "RR", "PRIORITY", "ASPS"]
+PolicyType = Literal["FCFS", "SJF", "RR", "PRIORITY", "ASPS", "ASPS_V3"]
 RunMode = Literal["replay", "live"]
 RunStatus = Literal["idle", "running", "paused", "completed", "failed", "cancelled"]
 PacketType = Literal["normal", "hospital", "fire", "police", "emergency_search"]
@@ -12,10 +12,19 @@ PacketStatus = Literal["waiting", "running", "completed", "missed", "dropped"]
 PlatformRole = Literal["user", "operator", "admin", "guest"]
 AccountStatus = Literal["active", "suspended", "pending"]
 SpeedType = Literal["1x", "2x", "4x", "instant"]
-PresetType = Literal["normal", "heavy_flood", "starvation", "emergency_drill"]
+PresetType = Literal[
+    "normal",
+    "heavy_flood",
+    "starvation",
+    "emergency_drill",
+    "mixed",
+    "deadline_stress",
+    "long_burst",
+]
 DiskDirection = Literal["right", "left"]
 
 POLICIES_ORDER: list[PolicyType] = ["FCFS", "SJF", "RR", "PRIORITY", "ASPS"]
+ALL_POLICIES_ORDER: list[PolicyType] = ["FCFS", "SJF", "RR", "PRIORITY", "ASPS", "ASPS_V3"]
 EMERGENCY_TYPES: set[str] = {"hospital", "fire", "police", "emergency_search"}
 ALLOWED_BANDWIDTHS: set[int] = {10, 25, 50, 100}
 ALLOWED_WORKLOADS: set[int] = {40, 45, 50}
@@ -235,6 +244,7 @@ class SimulationSnapshot(BaseModel):
     result_added: bool = False
     narration: str = ""
     admitted_trace_count: int = 0
+    asps_v3_telemetry: dict[str, Any] = Field(default_factory=dict)
 
 
 class AutoRunProgress(BaseModel):
@@ -323,3 +333,25 @@ class PlatformSettingsRequest(BaseModel):
     allow_guest_demo: bool = True
     max_active_runs_per_user: int = Field(default=3, ge=1, le=20)
     maintenance_banner: str = Field(default="", max_length=240)
+
+
+class BenchmarkRequest(BaseModel):
+    workload: PresetType = "mixed"
+    seeds: list[int] = Field(default_factory=lambda: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], min_length=1, max_length=30)
+    workload_size: int = Field(default=50)
+    bandwidth_mbps: int = Field(default=50)
+    workers: int = Field(default=2, ge=1, le=4)
+
+    @field_validator("bandwidth_mbps")
+    @classmethod
+    def validate_bench_bw(cls, v: int) -> int:
+        if v not in ALLOWED_BANDWIDTHS:
+            raise ValueError(f"bandwidth_mbps must be one of {sorted(ALLOWED_BANDWIDTHS)}")
+        return v
+
+    @field_validator("workload_size")
+    @classmethod
+    def validate_bench_wl(cls, v: int) -> int:
+        if v not in ALLOWED_WORKLOADS:
+            raise ValueError(f"workload_size must be one of {sorted(ALLOWED_WORKLOADS)}")
+        return v

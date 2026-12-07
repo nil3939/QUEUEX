@@ -146,4 +146,14 @@ def sort_queue_for_display(queue: list[Packet], policy: PolicyType, now: int) ->
                 _packet_num_tiebreak(p.id),
             ),
         )
+    if policy == "ASPS_V3":
+        return sorted(
+            queue,
+            key=lambda p: (
+                -(p.asps_score or 0.0),
+                p.remaining,
+                p.arrival,
+                _packet_num_tiebreak(p.id),
+            ),
+        )
     return list(queue)

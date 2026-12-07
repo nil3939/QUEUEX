@@ -1,5 +1,7 @@
 import type {
+  AblationStudyResult,
   AutoRunProgress,
+  BenchmarkSuiteResult,
   DiskDirection,
   PolicyType,
   PresetType,
@@ -182,6 +184,26 @@ export const queuexApi = {
       method: "POST",
       token,
       body: { queue, head, direction },
+    }),
+
+  runBenchmark: (
+    token: string,
+    body: { workload: PresetType; seeds?: number[]; workload_size?: number; bandwidth_mbps?: number; workers?: number }
+  ) =>
+    apiRequest<BenchmarkSuiteResult>("/api/benchmarks/run", {
+      method: "POST",
+      token,
+      body,
+    }),
+
+  runAblation: (
+    token: string,
+    body: { workload: PresetType; seeds?: number[]; workload_size?: number; bandwidth_mbps?: number; workers?: number }
+  ) =>
+    apiRequest<AblationStudyResult>("/api/benchmarks/ablation", {
+      method: "POST",
+      token,
+      body,
     }),
 
   getProtection: (token: string) =>

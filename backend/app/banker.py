@@ -29,7 +29,7 @@ class BankerController:
             w: {"worker_slot": 0, "buffer_slot": 0} for w in self.worker_ids
         }
         self.max_demand: dict[str, dict[str, int]] = {
-            w: {"worker_slot": 1, "buffer_slot": min(2, total_buffer_slots)} for w in self.worker_ids
+            w: {"worker_slot": 1, "buffer_slot": 0} for w in self.worker_ids
         }
         self.pending_requests: list[tuple[str, dict[str, int]]] = []
         self.wait_for_edges: list[WaitForEdge] = []

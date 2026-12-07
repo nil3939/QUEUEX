@@ -402,7 +402,8 @@ export function SimulatorWorkspace({
                 <option value="SJF">SJF</option>
                 <option value="RR">RR (q=4)</option>
                 <option value="PRIORITY">PRIORITY</option>
-                <option value="ASPS">ASPS</option>
+                <option value="ASPS">ASPS v2 (Baseline)</option>
+                <option value="ASPS_V3">ASPS v3 (Adaptive)</option>
               </select>
             </div>
 
@@ -641,9 +642,9 @@ export function SimulatorWorkspace({
                       rem {pkt.remaining}/{pkt.burst} · dl t={pkt.deadline} · {pkt.owner}
                     </span>
                   </div>
-                  {config.policy === "ASPS" && pkt.asps_score != null && (
+                  {(config.policy === "ASPS" || config.policy === "ASPS_V3") && pkt.asps_score != null && (
                     <span className="font-mono text-[11px] font-semibold text-teal bg-teal-soft border border-teal-border rounded px-2 py-0.5">
-                      {pkt.id} · ASPS {pkt.asps_score.toFixed(1)}
+                      {pkt.id} · {config.policy === "ASPS_V3" ? "ASPS v3" : "ASPS v2"} {pkt.asps_score.toFixed(1)}
                     </span>
                   )}
                 </div>

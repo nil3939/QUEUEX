@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { ShieldAlert, Lock, Cpu, HardDrive, FileText, Download, AlertTriangle } from "lucide-react";
+import { ShieldAlert, Lock, Cpu, HardDrive, FileText, Download, AlertTriangle, Sparkles } from "lucide-react";
 import { QUEUEX_API_URL, queuexApi } from "@/lib/api/queuex";
 import type { DiskDirection, PlatformRole, SimulationEvent, SimulationSnapshot } from "@/types/queuex";
+import { AspsV3Panel } from "./AspsV3Panel";
 
-type TabKey = "emergency" | "banker" | "pager" | "disk" | "protection" | "audit";
+type TabKey = "asps_v3" | "emergency" | "banker" | "pager" | "disk" | "protection" | "audit";
 
 export function AdvancedOsTabs({
   snapshot,
@@ -20,7 +21,7 @@ export function AdvancedOsTabs({
   isGuestDemo?: boolean;
   onSnapshotUpdate: (s: SimulationSnapshot) => void;
 }) {
-  const [tab, setTab] = useState<TabKey>("emergency");
+  const [tab, setTab] = useState<TabKey>("asps_v3");
   const [emgToken, setEmgToken] = useState("");
   const [emgMsg, setEmgMsg] = useState<string | null>(null);
 
@@ -116,6 +117,7 @@ export function AdvancedOsTabs({
   }
 
   const tabs: { key: TabKey; label: string; icon: typeof ShieldAlert }[] = [
+    { key: "asps_v3", label: "ASPS v3 & Benchmarks", icon: Sparkles },
     { key: "emergency", label: "Emergency Lane", icon: ShieldAlert },
     { key: "banker", label: "Banker & Deadlock", icon: AlertTriangle },
     { key: "pager", label: "Memory & Pager", icon: Cpu },
@@ -154,6 +156,9 @@ export function AdvancedOsTabs({
       </div>
 
       <div className="p-5">
+        {/* 0. ASPS V3 & BENCHMARKS */}
+        {tab === "asps_v3" && <AspsV3Panel snapshot={snapshot} token={token} />}
+
         {/* 1. EMERGENCY */}
         {tab === "emergency" && (
           <div className="space-y-4">

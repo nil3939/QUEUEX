@@ -114,6 +114,105 @@ def _generate_emergency_drill_workload(seed: int, size: int, users: int) -> list
     return packets
 
 
+def _generate_mixed_workload(seed: int, size: int, users: int) -> list[Packet]:
+    """Mixed realistic traffic: varied bursts (1-5), priorities (1-5), tight & loose deadlines,
+    and ~15% emergency-type candidates."""
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    now = 0
+    for i in range(1, size + 1):
+        if i > 1:
+            now += rng.choices([0, 1, 2], weights=[42, 43, 15])[0]
+        r = rng.random()
+        if r < 0.14:
+            ptype: PacketType = rng.choice(EMERGENCY_POOL)
+            burst = rng.randint(1, 3)
+            slack = rng.randint(1, 3)
+            priority = rng.randint(4, 5)
+        elif r < 0.45:
+            ptype = "normal"
+            burst = rng.randint(1, 3)
+            slack = rng.randint(2, 5)
+            priority = rng.randint(2, 5)
+        else:
+            ptype = "normal"
+            burst = rng.randint(3, 5)
+            slack = rng.randint(4, 10)
+            priority = rng.randint(1, 4)
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=rng.randint(64, 1500),
+                deadline=now + burst + slack,
+                type=ptype,
+                owner=f"U{rng.randint(1, users)}",
+                is_emergency=False,
+            )
+        )
+    return packets
+
+
+def _generate_deadline_stress_workload(seed: int, size: int, users: int) -> list[Packet]:
+    """Tight deadline-sensitive workload with varied slack (1-5 ticks) and moderate congestion."""
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    now = 0
+    for i in range(1, size + 1):
+        if i > 1:
+            now += rng.choices([0, 1, 2], weights=[48, 42, 10])[0]
+        burst = rng.randint(1, 4)
+        priority = rng.randint(1, 5)
+        ptype: PacketType = rng.choice(EMERGENCY_POOL) if rng.random() < 0.10 else "normal"
+        slack = rng.randint(1, 4)
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=rng.randint(128, 1400),
+                deadline=now + burst + slack,
+                type=ptype,
+                owner=f"U{rng.randint(1, users)}",
+                is_emergency=False,
+            )
+        )
+    return packets
+
+
+def _generate_long_burst_workload(seed: int, size: int, users: int) -> list[Packet]:
+    """Long-burst heavy workload (mostly burst 4-5 interspersed with short burst 1-2 packets)."""
+    rng = random.Random(seed)
+    packets: list[Packet] = []
+    now = 0
+    for i in range(1, size + 1):
+        if i > 1:
+            now += rng.choices([0, 1, 2], weights=[30, 50, 20])[0]
+        burst = rng.choices([1, 2, 4, 5], weights=[15, 15, 35, 35])[0]
+        priority = rng.randint(1, 5)
+        slack = rng.randint(4, 10)
+        packets.append(
+            Packet(
+                id=f"P{i}",
+                arrival=now,
+                burst=burst,
+                remaining=burst,
+                priority=priority,
+                size_kb=rng.randint(512, 1500),
+                deadline=now + burst + slack,
+                type="normal",
+                owner=f"U{rng.randint(1, users)}",
+                is_emergency=False,
+            )
+        )
+    return packets
+
+
 def generate_workload(
     seed: int,
     size: int,
@@ -126,6 +225,12 @@ def generate_workload(
         return _generate_starvation_workload(seed, size, users)
     if preset == "emergency_drill":
         return _generate_emergency_drill_workload(seed, size, users)
+    if preset == "mixed":
+        return _generate_mixed_workload(seed, size, users)
+    if preset == "deadline_stress":
+        return _generate_deadline_stress_workload(seed, size, users)
+    if preset == "long_burst":
+        return _generate_long_burst_workload(seed, size, users)
 
     rng = random.Random(seed)
     packets: list[Packet] = []
