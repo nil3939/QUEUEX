@@ -28,7 +28,7 @@ from .models import (
     WorkerState,
 )
 from .policies import annotate_asps_scores, build_decision_explanation, select_packet, sort_queue_for_display
-from .workload import clone_workload, derive_slot_layout, generate_live_packet, generate_workload
+from .workload import clone_workload, derive_slot_layout, generate_emergency_walkthrough_workload, generate_live_packet, generate_workload
 
 
 def _banglish_narration(events: list[SimulationEvent], policy: PolicyType) -> str:
@@ -507,11 +507,8 @@ class SimulationEngine:
         )
         return cycle, recovery_msg
 
-    def step_tick(self, emit_snapshot: bool = True) -> Optional[SimulationSnapshot]:
-        """Execute exactly one deterministic simulation tick in the required 7-step order:
-        1. ARRIVALS -> 2. DETECT -> 3. EXPIRE -> 4. PICK -> 5. RUN -> 6. COMPLETE -> 7. EMIT/PERSIST.
-        """
-        tick_events: list[SimulationEvent] = []
+    def _step_arrivals_detect_expire(self, tick_events: list[SimulationEvent]) -> list[Packet]:
+        """Stages 1-3 of tick order: ARRIVALS -> DETECT -> EXPIRE."""
         if self.status == "idle":
             self.status = "running"
 
@@ -526,7 +523,6 @@ class SimulationEngine:
                     still_pending.append(p)
             self._pending_arrivals = still_pending
         else:
-            # Live simulation mode: generate 0-2 packets based on user pressure
             pressure = min(0.95, 0.25 + (self.config.users / 30.0) * 0.70)
             count = 0
             if self._live_rng.random() < pressure:
@@ -562,6 +558,22 @@ class SimulationEngine:
                 payload={"tick": self.tick},
                 tick_events=tick_events,
             )
+
+        return arriving_now
+
+    def step_tick(self, emit_snapshot: bool = True) -> Optional[SimulationSnapshot]:
+        """Execute exactly one deterministic simulation tick in the required 7-step order:
+        1. ARRIVALS -> 2. DETECT -> 3. EXPIRE -> 4. PICK -> 5. RUN -> 6. COMPLETE -> 7. EMIT/PERSIST.
+        """
+        tick_events: list[SimulationEvent] = []
+        self._step_arrivals_detect_expire(tick_events)
+        return self._step_pick_run_complete(tick_events, emit_snapshot=emit_snapshot)
+
+    def _step_pick_run_complete(
+        self,
+        tick_events: list[SimulationEvent],
+        emit_snapshot: bool = True,
+    ) -> Optional[SimulationSnapshot]:
 
         # 4. PICK (Banker check + Wait-for graph + Reserved Worker + Normal Workers)
         busy_ids = {w.worker_id for w in self._workers if self._worker_packets.get(w.worker_id) is not None}
@@ -839,6 +851,161 @@ class SimulationEngine:
             self.step_tick(emit_snapshot=False)
             ticks_done += 1
         return self.build_snapshot()
+
+    def run_emergency_walkthrough(self, scenario: str = "reserved_access", bandwidth_mbps: int = 50) -> dict:
+        """Execute a genuine deterministic Emergency Lane teaching walkthrough on this engine
+        and return real stage-by-stage snapshots produced by the backend engine."""
+        cfg = self.config.model_copy(
+            update={
+                "bandwidth_mbps": bandwidth_mbps,
+                "workers": 2,
+                "policy": "ASPS",
+                "mode": "replay",
+                "preset": "emergency_drill",
+            }
+        )
+        self.config = cfg
+        self._source_workload = generate_emergency_walkthrough_workload(
+            scenario=scenario,
+            bandwidth_mbps=bandwidth_mbps,
+            workers=2,
+        )
+        self.reset()
+        self.status = "running"
+
+        stages: list[dict] = []
+        n_norm = self.slot_layout.normal_slots
+        n_res = self.slot_layout.reserved_slots
+
+        if scenario == "reserved_access":
+            # Tick 0: W1 & W2 pick P1, P2
+            self.step_tick(emit_snapshot=False)
+            # Tick 1: Normal slots fill 100% (n_norm/n_norm), reserved 0/n_res
+            snap_s1 = self.step_tick(emit_snapshot=True)
+            stages.append(
+                {
+                    "stage_number": 1,
+                    "pipeline_step": "buffer_full_normal",
+                    "title": "Stage 1 — Normal Traffic Fills Normal Capacity",
+                    "summary": f"Normal capacity: {n_norm}/{n_norm} occupied. Reserved emergency capacity: 0/{n_res} occupied. No normal slot is available.",
+                    "why": "Normal workers W1 & W2 are busy processing earlier packets, so arriving normal packets fill every normal virtual slot while locked EMG slots remain untouched.",
+                    "next": "Next: Emergency packet P-EMG-01 (Hospital) arrives and is evaluated by the Emergency Detector.",
+                    "snapshot": snap_s1.model_dump(),
+                }
+            )
+
+            # Tick 2 Arrival + Detect (before PICK) so student clearly sees EMG-1 occupied while normal slots are 8/8!
+            t2_events: list[SimulationEvent] = []
+            self._step_arrivals_detect_expire(t2_events)
+            snap_s2 = self.build_snapshot(tick_events=t2_events)
+            stages.append(
+                {
+                    "stage_number": 2,
+                    "pipeline_step": "detect",
+                    "title": "Stage 2 — Emergency Packet Arrives & Detector Runs",
+                    "summary": "P-EMG-01 (Hospital, deadline slack = 4 <= 5) meets both mandatory emergency conditions.",
+                    "why": "Emergency rule: type ∈ {hospital, fire, police, emergency_search} AND (deadline - now <= 5). Both conditions passed in backend DETECT.",
+                    "next": "Next: Normal pool is 100% full, so P-EMG-01 is admitted into protected EMG slot S1.",
+                    "snapshot": snap_s2.model_dump(),
+                }
+            )
+            stages.append(
+                {
+                    "stage_number": 3,
+                    "pipeline_step": "reserved_slot",
+                    "title": "Stage 3 — System Allocates Reserved Emergency Capacity",
+                    "summary": (
+                        f"Emergency packet P-EMG-01 admitted to S1 (EMG-1): Reserved pool 1/{n_res} occupied while Normal pool stays {n_norm}/{n_norm} full "
+                        f"({self.slot_layout.normal_mbps} Mbps Normal + 5 Mbps EMG = {self.slot_layout.normal_mbps + 5} Mbps virtual capacity allocated)."
+                    ),
+                    "why": "QueueX preallocated reserved EMG slots that normal packets can never enter, so P-EMG-01 is admitted instead of dropped.",
+                    "next": "Next: Reserved Worker RW1 picks P-EMG-01 from S1 and begins processing.",
+                    "snapshot": snap_s2.model_dump(),
+                }
+            )
+
+            # Tick 2 Pick + Run
+            snap_s4a = self._step_pick_run_complete(t2_events, emit_snapshot=True)
+            stages.append(
+                {
+                    "stage_number": 4,
+                    "pipeline_step": "worker_active",
+                    "title": "Stage 4 — Reserved Worker Processes P-EMG-01",
+                    "summary": "Reserved Worker RW1 changed from Standby to Active and is processing P-EMG-01 while W1 & W2 continue normal traffic.",
+                    "why": "RW1 is dedicated exclusively to emergency traffic during an active lane, freeing normal slots/workers from interference.",
+                    "next": "Next: P-EMG-01 completes and releases its reserved resource; RW1 returns to Standby.",
+                    "snapshot": snap_s4a.model_dump(),
+                }
+            )
+
+            # Tick 3 completes P-EMG-01
+            snap_s4b = self.step_tick(emit_snapshot=True)
+            stages.append(
+                {
+                    "stage_number": 5,
+                    "pipeline_step": "delivered",
+                    "title": "Stage 5 — Simulated Delivery Complete & Slot Released",
+                    "summary": "P-EMG-01 completed within deadline. Reserved capacity released and Reserved Worker RW1 returned to Standby.",
+                    "why": "Preallocated emergency capacity protected critical delivery without inventing unlimited bandwidth.",
+                    "next": "Walkthrough complete — explore the event log or try All Slots Busy Fallback.",
+                    "snapshot": snap_s4b.model_dump(),
+                }
+            )
+            # Finish remaining normal packets cleanly so engine ends in completed state
+            self.run_to_completion_instant()
+        else:
+            # Scenario 2: all_busy_fallback
+            self.step_tick(emit_snapshot=False)  # Tick 0: P1, P2 on W1, W2
+            self.step_tick(emit_snapshot=False)  # Tick 1: Normal slots full + P-EMG-01 on RW1
+            snap_full = self.step_tick(emit_snapshot=True)  # Tick 2: Reserved EMG slots ALSO full!
+            stages.append(
+                {
+                    "stage_number": 1,
+                    "pipeline_step": "all_slots_busy",
+                    "title": "Stage 1 — All Normal & Reserved Slots Are Occupied",
+                    "summary": f"Normal slots: {n_norm}/{n_norm} occupied. Reserved EMG slots: {n_res}/{n_res} occupied. All workers (W1, W2, RW1) are Busy.",
+                    "why": "Multiple concurrent emergencies filled the reserved emergency pool while normal traffic saturated the normal pool.",
+                    "next": f"Next: Another eligible emergency packet (P-EMG-{n_res + 2:02d}) arrives — fallback eviction is required.",
+                    "snapshot": snap_full.model_dump(),
+                }
+            )
+
+            # Tick 3 Arrival + Detect triggers eviction of lowest-priority WAITING normal packet
+            t3_events: list[SimulationEvent] = []
+            self._step_arrivals_detect_expire(t3_events)
+            snap_evict = self.build_snapshot(tick_events=t3_events)
+            drop_ev = next((e for e in t3_events if e.kind == "DROP"), None)
+            stages.append(
+                {
+                    "stage_number": 2,
+                    "pipeline_step": "fallback_eviction",
+                    "title": "Stage 2 — Emergency Fallback Evicts Lowest-Priority Waiting Normal Packet",
+                    "summary": drop_ev.message if drop_ev else "Lowest-priority waiting normal packet evicted and DROP event recorded.",
+                    "why": "QueueX never overwrites silently, never evicts another emergency packet, and never evicts a running packet — only the lowest-priority WAITING normal packet is evicted with a logged DROP.",
+                    "next": "Next: Freed slot is assigned to the new emergency packet and workers finish queued jobs.",
+                    "snapshot": snap_evict.model_dump(),
+                }
+            )
+            self._step_pick_run_complete(t3_events, emit_snapshot=False)
+            snap_done = self.run_to_completion_instant()
+            stages.append(
+                {
+                    "stage_number": 3,
+                    "pipeline_step": "delivered",
+                    "title": "Stage 3 — Fallback Processing & Audit Complete",
+                    "summary": f"All admitted emergency packets completed ({snap_done.metrics.completed} total completed, {snap_done.metrics.dropped} explicit DROP logged).",
+                    "why": "Emergency fallback respected strict safety bounds without fabricating infinite buffer slots.",
+                    "next": "Inspect the Downside Events or Packet Trace tab to verify the exact DROP and ARRIVE events.",
+                    "snapshot": snap_done.model_dump(),
+                }
+            )
+
+        return {
+            "scenario": scenario,
+            "bandwidth_mbps": bandwidth_mbps,
+            "slot_layout": self.slot_layout.model_dump(),
+            "stages": stages,
+        }
 
     def add_current_result(self) -> RunResultSummary:
         if self.config.mode != "replay":

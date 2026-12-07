@@ -76,6 +76,14 @@ export function RecommendationPanel({
 
       {err && <p className="text-xs text-status-critical">{err}</p>}
 
+      {!result && snapshot.metrics.completed === 0 && (
+        <div className="rounded-control border border-amberwarm/40 bg-amberwarm-soft/45 px-3.5 py-2.5 text-xs text-charcoal">
+          <strong>Preliminary Status:</strong> No packets have completed in the live console yet. Click{" "}
+          <strong>Recommend Best Policy</strong> to run deterministic replay evaluations across all 6 policies on seed{" "}
+          <span className="font-mono">{snapshot.config.seed}</span>.
+        </div>
+      )}
+
       {result && result.recommended_policy && (
         <div className="space-y-4">
           <div className="rounded-card border border-teal-border bg-teal-soft/45 p-4 space-y-2">

@@ -1,42 +1,42 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getVerifiedServerAccount } from "@/lib/supabase/server";
-import { OperatorLabManager } from "@/components/operator/OperatorLabManager";
+import { Play, Users } from "lucide-react";
+import { DemoRoleBanner } from "@/components/layout/DemoRoleBanner";
 
-export const dynamic = "force-dynamic";
-
-export default async function OperatorDashboardPage() {
-  const account = await getVerifiedServerAccount();
-  if (!account) redirect("/login");
-
-  if (account.role !== "operator" && account.role !== "admin") {
-    return (
-      <div className="qx-card p-8 max-w-lg mx-auto space-y-3 border-status-critical/40">
-        <h1 className="text-xl font-bold text-status-critical">403 — Access Denied</h1>
-        <p className="text-sm text-muted-ink">
-          Operator privileges are required to view the Lab Operations dashboard.
-        </p>
-        <Link href="/dashboard/user" className="qx-btn-primary">
-          Return to User Dashboard
-        </Link>
-      </div>
-    );
-  }
-
+export default function OperatorDemoDashboardPage() {
   return (
     <div className="space-y-6">
-      <div className="qx-card p-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-charcoal">Operator Lab Dashboard</h1>
+      <DemoRoleBanner role="Operator" />
+
+      <div className="qx-card p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold text-charcoal">Role Preview: Lab Operator View</h1>
           <p className="text-sm text-muted-ink">
-            Create and manage shared classroom lab sessions, join codes, and participant membership.
+            Demonstrates how an OS lab facilitator coordinates classroom demonstrations and views session logs.
           </p>
         </div>
-        <Link href="/app" className="qx-btn-primary">
-          Open Personal Simulator
+        <Link href="/demo" className="qx-btn-primary">
+          <Play className="h-4 w-4" />
+          Open Simulator
         </Link>
       </div>
-      <OperatorLabManager token={account.accessToken} />
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="qx-card p-5 space-y-1.5">
+          <Users className="h-5 w-5 text-teal" />
+          <h2 className="font-semibold text-charcoal">Classroom Presets &amp; Templates</h2>
+          <p className="text-xs text-muted-ink">Run Normal, Heavy Flood, Starvation, Emergency Drill, or any of the 12 OS experiment templates.</p>
+        </div>
+        <div className="qx-card p-5 space-y-1.5">
+          <span className="text-xs font-semibold text-teal uppercase">Allowed</span>
+          <h2 className="font-semibold text-charcoal">Run &amp; Inspect Audit Logs</h2>
+          <p className="text-xs text-muted-ink">Monitor buffer allocation, packet traces, and fairness metrics in Guided or Presentation Mode.</p>
+        </div>
+        <div className="qx-card p-5 space-y-1.5">
+          <span className="text-xs font-semibold text-status-critical uppercase">Denied in OS Matrix</span>
+          <h2 className="font-semibold text-charcoal">Manual Emergency Override</h2>
+          <p className="text-xs text-muted-ink">Operators rely on automatic emergency detection; manual emergency override requires Admin role.</p>
+        </div>
+      </div>
     </div>
   );
 }

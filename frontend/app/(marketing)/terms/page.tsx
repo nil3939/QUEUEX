@@ -11,13 +11,12 @@ export default function TermsPage() {
       <div className="qx-card p-6 space-y-4 text-sm text-muted-ink leading-relaxed">
         <p>
           QueueX is provided solely for academic Operating Systems education, experimentation, and
-          laboratory demonstrations. It must not be represented or deployed as a production network
-          router, intrusion detection system, or real hardware resource controller.
+          laboratory demonstrations. It must not be represented as a production network router,
+          real Wi-Fi speed measurement tool, intrusion detection system, or hardware resource controller.
         </p>
         <p>
-          Users agree not to abuse rate limits, attempt unauthorized access to other accounts&apos;
-          simulations, or bypass role boundaries. Platform administrators may suspend accounts that
-          violate lab usage policies; all administrative actions are logged in the audit trail.
+          Demo Role views (User, Operator, Admin) and the Protection Access Matrix are educational
+          simulations of OS access-control concepts and do not represent production authentication.
         </p>
       </div>
     </div>

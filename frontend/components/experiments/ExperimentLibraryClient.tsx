@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { BookOpen, FlaskConical, Play, X } from "lucide-react";
 import { queuexApi } from "@/lib/api/queuex";
-import { createSupabaseBrowserClient } from "@/lib/supabase/browser";
+import { getOrCreateAnonymousSession } from "@/lib/api/session";
 import { SimulatorWorkspace } from "@/components/simulator/SimulatorWorkspace";
 import type { ExperimentTemplate, PlatformRole, SimulationSnapshot } from "@/types/queuex";
 
@@ -43,34 +43,14 @@ export function ExperimentLibraryClient() {
     setLaunchingId(tpl.id);
     setError(null);
     try {
-      let token = "";
-      let isGuest = true;
-      let role: PlatformRole = "guest";
-
-      const supabase = createSupabaseBrowserClient();
-      if (supabase) {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.access_token) {
-          token = session.access_token;
-          isGuest = false;
-          role = "user";
-        }
-      }
-
-      if (!token) {
-        const demo = await queuexApi.createGuestDemoSession();
-        token = demo.token;
-        isGuest = true;
-        role = "guest";
-      }
-
-      const launched = await queuexApi.launchTemplate(token, tpl.id);
+      const sess = await getOrCreateAnonymousSession();
+      const launched = await queuexApi.launchTemplate(sess.token, tpl.id);
       setActiveLaunch({
         template: launched.template,
         snapshot: launched.snapshot,
-        token,
-        role,
-        isGuest,
+        token: sess.token,
+        role: "guest",
+        isGuest: true,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to start experiment.");

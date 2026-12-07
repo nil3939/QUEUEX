@@ -11,10 +11,9 @@ const NAV_LINKS = [
   { href: "/features", label: "Features" },
   { href: "/how-it-works", label: "How It Works" },
   { href: "/algorithms", label: "Algorithms" },
-  { href: "/os-concepts", label: "OS Concepts" },
   { href: "/experiments", label: "Experiments" },
-  { href: "/documentation", label: "Docs" },
-  { href: "/demo", label: "Demo" },
+  { href: "/demo", label: "Simulator" },
+  { href: "/contact", label: "Contact" },
 ];
 
 export function PublicHeader() {
@@ -46,11 +45,11 @@ export function PublicHeader() {
         </nav>
 
         <div className="hidden lg:flex items-center gap-2.5">
-          <Link href="/login" className="qx-btn-secondary py-1.5 px-3.5 text-sm">
-            Login
+          <Link href="/experiments" className="qx-btn-secondary py-1.5 px-3.5 text-sm">
+            Experiments
           </Link>
-          <Link href="/sign-up" className="qx-btn-primary py-1.5 px-3.5 text-sm">
-            Get Started
+          <Link href="/demo" className="qx-btn-primary py-1.5 px-3.5 text-sm">
+            Open Simulator
           </Link>
         </div>
 
@@ -78,11 +77,11 @@ export function PublicHeader() {
             </Link>
           ))}
           <div className="flex gap-2 pt-3 border-t border-warm-divider">
-            <Link href="/login" onClick={() => setOpen(false)} className="qx-btn-secondary flex-1">
-              Login
+            <Link href="/experiments" onClick={() => setOpen(false)} className="qx-btn-secondary flex-1">
+              Experiments
             </Link>
-            <Link href="/sign-up" onClick={() => setOpen(false)} className="qx-btn-primary flex-1">
-              Get Started
+            <Link href="/demo" onClick={() => setOpen(false)} className="qx-btn-primary flex-1">
+              Open Simulator
             </Link>
           </div>
         </div>

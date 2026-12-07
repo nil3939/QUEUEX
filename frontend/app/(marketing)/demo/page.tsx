@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { queuexApi } from "@/lib/api/queuex";
+import { getOrCreateAnonymousSession } from "@/lib/api/session";
 import { SimulatorWorkspace } from "@/components/simulator/SimulatorWorkspace";
 import type { SimulationSnapshot } from "@/types/queuex";
 
-export default function GuestDemoPage() {
+export default function SimulatorPage() {
   const [token, setToken] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<SimulationSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -15,10 +15,10 @@ export default function GuestDemoPage() {
     let active = true;
     async function init() {
       try {
-        const res = await queuexApi.createGuestDemoSession();
+        const sess = await getOrCreateAnonymousSession();
         if (!active) return;
-        setToken(res.token);
-        setSnapshot(res.snapshot);
+        setToken(sess.token);
+        setSnapshot(sess.snapshot ?? null);
       } catch (err) {
         if (!active) return;
         setError(
@@ -40,8 +40,8 @@ export default function GuestDemoPage() {
     <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
       {loading && (
         <div className="qx-card p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-charcoal">Initializing isolated Guest Demo session...</p>
-          <p className="text-xs text-muted-ink">Connecting to FastAPI OS simulation engine</p>
+          <p className="text-sm font-semibold text-charcoal">Initializing isolated QueueX simulation session...</p>
+          <p className="text-xs text-muted-ink">Connecting to FastAPI OS simulation engine (no account required)</p>
         </div>
       )}
 
@@ -52,7 +52,7 @@ export default function GuestDemoPage() {
           <p className="text-xs text-subtle-ink">
             Start the FastAPI backend locally with{" "}
             <code className="font-mono text-charcoal">
-              uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+              uvicorn app.main:app --host 127.0.0.1 --port 8001 --reload
             </code>{" "}
             and refresh this page.
           </p>

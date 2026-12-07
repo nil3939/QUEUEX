@@ -5,7 +5,7 @@ export type PacketType = "normal" | "hospital" | "fire" | "police" | "emergency_
 export type PacketStatus = "waiting" | "running" | "completed" | "missed" | "dropped";
 export type PlatformRole = "user" | "operator" | "admin" | "guest";
 export type AccountStatus = "active" | "suspended" | "pending";
-export type SpeedType = "1x" | "2x" | "4x" | "instant";
+export type SpeedType = "guided" | "normal" | "fast" | "instant" | "1x" | "2x" | "4x";
 export type PresetType =
   | "normal"
   | "heavy_flood"
@@ -23,6 +23,9 @@ export interface SlotLayout {
   normal_slots: number;
   reserved_percent: number;
   formula_text: string;
+  normal_mbps?: number;
+  reserved_mbps?: number;
+  mbps_per_slot?: number;
 }
 
 export interface SimConfig {
@@ -456,4 +459,29 @@ export interface VerifiedAccount {
   role: PlatformRole;
   accountStatus: AccountStatus;
   accessToken: string;
+}
+
+export interface EmergencyWalkthroughStage {
+  stage_number: number;
+  pipeline_step: string;
+  title: string;
+  summary: string;
+  why: string;
+  next: string;
+  snapshot: SimulationSnapshot;
+}
+
+export interface EmergencyWalkthroughResult {
+  scenario: "reserved_access" | "all_busy_fallback";
+  bandwidth_mbps: number;
+  slot_layout: SlotLayout;
+  stages: EmergencyWalkthroughStage[];
+}
+
+export interface ProtectionDemoCheckResult {
+  demo_role: string;
+  action: string;
+  allowed: boolean;
+  reason: string;
+  note: string;
 }

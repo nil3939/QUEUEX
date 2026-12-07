@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
+  Download,
   Flame,
   Lock,
   Pause,
@@ -13,6 +13,7 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  StepForward,
   Wifi,
   WifiOff,
   Zap,
@@ -34,7 +35,7 @@ import type {
   SpeedType,
 } from "@/types/queuex";
 import { AnalyticsCharts } from "./AnalyticsCharts";
-import { AdvancedOsTabs } from "./AdvancedOsTabs";
+import { AdvancedOsTabs, OS_MODULES, type OsModuleTabKey } from "./AdvancedOsTabs";
 
 interface SimulatorWorkspaceProps {
   initialSnapshot: SimulationSnapshot;
@@ -67,7 +68,13 @@ export function SimulatorWorkspace({
   const [downsideFilter, setDownsideFilter] = useState<"all" | "miss" | "drop">("all");
   const [presentationMode, setPresentationMode] = useState(false);
   const [highlightedPacketId, setHighlightedPacketId] = useState<string | null>(null);
+  const [activeModule, setActiveModule] = useState<OsModuleTabKey>("emergency_lane");
+  const [demoRole, setDemoRole] = useState<"user" | "operator" | "admin">(
+    role === "admin" || role === "operator" ? role : "user"
+  );
+  const [reducedMotion, setReducedMotion] = useState(false);
   const [pdfDownloading, setPdfDownloading] = useState(false);
+  const [csvDownloading, setCsvDownloading] = useState(false);
   const [busyCmd, setBusyCmd] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -91,7 +98,9 @@ export function SimulatorWorkspace({
     });
     wsRef.current = client;
     client.connect();
-    return () => {
+    const latestDecision = snapshot.recent_decisions?.[snapshot.recent_decisions.length - 1] ?? null;
+
+  return () => {
       client.disconnect();
       wsRef.current = null;
     };
@@ -160,6 +169,19 @@ export function SimulatorWorkspace({
     }
   }
 
+  async function handleStep() {
+    setBusyCmd(true);
+    setErrorBanner(null);
+    try {
+      const res = await queuexApi.stepRun(token, snapshot.run_id);
+      setSnapshot(res.snapshot);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : "Step failed");
+    } finally {
+      setBusyCmd(false);
+    }
+  }
+
   async function handleAddResult() {
     setBusyCmd(true);
     setErrorBanner(null);
@@ -210,17 +232,19 @@ export function SimulatorWorkspace({
     ...snapshot.gantt.map((g) => g.end_tick)
   );
 
+  const latestDecision = snapshot.recent_decisions?.[snapshot.recent_decisions.length - 1] ?? null;
+
   return (
-    <div className="space-y-4 pb-12">
-      {/* Guest Demo Notice */}
+    <div className={`space-y-4 pb-12 ${reducedMotion ? "qx-reduced-motion" : ""}`}>
+      {/* Anonymous Session Notice */}
       {isGuestDemo && (
-        <div className="rounded-card border border-amberwarm/40 bg-amberwarm-soft/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-charcoal">
+        <div className="rounded-card border border-teal-border bg-teal-soft/45 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-charcoal">
           <span>
-            <strong>Guest Demo Mode:</strong> Real Python engine with temporary isolated state (max 40 packets). Sign up to save history, run Auto Run (5×50), and export CSV reports.
+            <strong>Open Simulator Mode:</strong> Connected directly to the live Python engine with an isolated browser session (no sign-up required; state persists during this browser session).
           </span>
-          <Link href="/sign-up" className="qx-btn-primary py-1 px-3 text-xs">
-            Create Free Account
-          </Link>
+          <span className="font-mono text-[11px] text-teal font-semibold">
+            {snapshot.slot_layout.total_slots} Virtual Slots ({snapshot.config.bandwidth_mbps} Mbps)
+          </span>
         </div>
       )}
 
@@ -244,16 +268,54 @@ export function SimulatorWorkspace({
               </span>
             </div>
             <p className="text-[11px] text-subtle-ink">
-              Dept. of CSE, IIUC · Tick <span className="font-mono font-semibold text-charcoal tabular-nums">{snapshot.tick}</span> · Status:{" "}
+              Operating Systems Learning &amp; Simulation Platform · Tick{" "}
+              <span className="font-mono font-semibold text-charcoal tabular-nums">{snapshot.tick}</span> · Status:{" "}
               <span className="uppercase font-semibold text-teal">{snapshot.status}</span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-surface border border-warm-border px-2.5 py-1 text-[11px] font-semibold uppercase text-muted-ink">
-            Verified Role: {role}
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Demo Role Preview"
+            title="Role switching is an educational demonstration, not production account authentication."
+            value={demoRole}
+            onChange={(e) => setDemoRole(e.target.value as "user" | "operator" | "admin")}
+            className="qx-input py-1 px-2.5 text-[11px] font-semibold"
+          >
+            <option value="user">Demo Role: User</option>
+            <option value="operator">Demo Role: Operator</option>
+            <option value="admin">Demo Role: Admin</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setReducedMotion((v) => !v)}
+            className={`py-1.5 px-2.5 text-[11px] rounded-control border font-semibold ${
+              reducedMotion
+                ? "bg-teal-soft text-teal border-teal-border"
+                : "bg-card text-charcoal border-warm-border hover:bg-surface"
+            }`}
+          >
+            {reducedMotion ? "Motion: Reduced" : "Reduce Motion"}
+          </button>
+          <button
+            type="button"
+            disabled={csvDownloading}
+            onClick={async () => {
+              setCsvDownloading(true);
+              try {
+                await queuexApi.downloadCsvAudit(token, snapshot.simulation_id);
+              } catch (err) {
+                setErrorBanner(err instanceof Error ? err.message : "CSV export failed");
+              } finally {
+                setCsvDownloading(false);
+              }
+            }}
+            className="qx-btn-secondary py-1.5 px-3 text-xs"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {csvDownloading ? "Exporting..." : "Export CSV"}
+          </button>
           <button
             type="button"
             disabled={pdfDownloading}
@@ -280,6 +342,10 @@ export function SimulatorWorkspace({
             {presentationMode ? "Exit Presentation" : "Presentation Mode"}
           </button>
         </div>
+      </div>
+
+      <div className="text-[11px] text-muted-ink px-1">
+        Role switching is an educational demonstration, not production account authentication.
       </div>
 
       {errorBanner && (
@@ -384,8 +450,8 @@ export function SimulatorWorkspace({
                 className="qx-input w-full text-xs"
               >
                 <option value={40}>40 packets</option>
-                {!isGuestDemo && <option value={45}>45 packets</option>}
-                {!isGuestDemo && <option value={50}>50 packets</option>}
+                <option value={45}>45 packets</option>
+                <option value={50}>50 packets</option>
               </select>
             </div>
 
@@ -444,20 +510,27 @@ export function SimulatorWorkspace({
 
             {/* Speed Segmented Selector */}
             <div className="space-y-1">
-              <span className="block text-[11px] font-semibold uppercase text-muted-ink">Speed</span>
+              <span className="block text-[11px] font-semibold uppercase text-muted-ink">Playback Speed</span>
               <div className="grid grid-cols-4 gap-1 rounded-control bg-surface p-1 border border-warm-border">
-                {(["1x", "2x", "4x", "instant"] as SpeedType[]).map((sp) => (
+                {(
+                  [
+                    { key: "guided", label: "Guided" },
+                    { key: "normal", label: "Normal" },
+                    { key: "fast", label: "Fast" },
+                    { key: "instant", label: "Instant" },
+                  ] as const
+                ).map((sp) => (
                   <button
-                    key={sp}
+                    key={sp.key}
                     type="button"
-                    onClick={() => void applyConfig({ ...config, speed: sp })}
-                    className={`rounded-md py-1 text-[11px] font-semibold transition ${
-                      config.speed === sp
+                    onClick={() => void applyConfig({ ...config, speed: sp.key as SpeedType })}
+                    className={`rounded-md py-1 text-[11px] font-semibold qx-smooth ${
+                      config.speed === sp.key
                         ? "bg-card text-teal shadow-sm border border-warm-border"
                         : "text-muted-ink hover:text-charcoal"
                     }`}
                   >
-                    {sp === "instant" ? "Max" : sp}
+                    {sp.label}
                   </button>
                 ))}
               </div>
@@ -474,7 +547,18 @@ export function SimulatorWorkspace({
             className="qx-btn-primary"
           >
             <Play className="h-4 w-4" />
-            Start {config.policy}
+            Play {config.policy}
+          </button>
+
+          <button
+            type="button"
+            disabled={busyCmd || snapshot.status === "completed"}
+            onClick={() => void handleStep()}
+            className="qx-btn-teal-soft"
+            title="Advance exactly 1 simulation tick cleanly"
+          >
+            <StepForward className="h-4 w-4" />
+            Step / Next Event
           </button>
 
           {(snapshot.status === "running" || snapshot.status === "paused") && (
@@ -506,14 +590,37 @@ export function SimulatorWorkspace({
 
           <button
             type="button"
-            disabled={busyCmd || isGuestDemo || autoRun?.status === "running"}
+            disabled={busyCmd || autoRun?.status === "running"}
             onClick={() => void handleAutoRun()}
             className="qx-btn-amber ml-auto"
-            title={isGuestDemo ? "Sign in to run 5×50 Auto Run" : "Run all 5 policies × 50 repetitions"}
+            title="Run all 5 policies × 50 repetitions"
           >
             <Zap className="h-4 w-4" />
             Auto Run (All 5 × 50)
           </button>
+        </div>
+
+        {/* Guided Narrative Banner: What is happening now / Why / Next */}
+        <div className="rounded-control border border-teal-border bg-teal-soft/35 px-3.5 py-2.5 text-xs text-charcoal grid gap-1 md:grid-cols-3">
+          <div>
+            <strong className="text-teal">What is happening now:</strong>{" "}
+            {snapshot.status === "idle"
+              ? `Ready at Tick ${snapshot.tick} with ${snapshot.waiting_queue.length} queued packets.`
+              : latestDecision
+              ? `${latestDecision.selected_packet_id} selected on ${latestDecision.worker_id ?? "worker"} at Tick ${latestDecision.tick}.`
+              : `Tick ${snapshot.tick} (${snapshot.status}) · ${occupiedCount}/${snapshot.slot_layout.total_slots} virtual slots occupied.`}
+          </div>
+          <div>
+            <strong className="text-teal">Why:</strong>{" "}
+            {latestDecision?.reason ||
+              `Using ${config.policy} policy with ${snapshot.slot_layout.reserved_slots} reserved emergency slots (${snapshot.slot_layout.reserved_percent}%).`}
+          </div>
+          <div>
+            <strong className="text-teal">Next:</strong>{" "}
+            {snapshot.status === "completed"
+              ? "Review Why Selected?, Packet Trace, or click Add Result to compare policies."
+              : "Click Step / Next Event for 1-tick inspection or Play for Guided (1.2s/tick) playback."}
+          </div>
         </div>
 
         {autoRun && autoRun.status === "running" && (
@@ -737,7 +844,9 @@ export function SimulatorWorkspace({
         <div className="space-y-2 overflow-x-auto">
           {snapshot.workers.map((w) => {
             const segs = snapshot.gantt.filter((g) => g.worker_id === w.worker_id);
-            return (
+            const latestDecision = snapshot.recent_decisions?.[snapshot.recent_decisions.length - 1] ?? null;
+
+  return (
               <div key={w.worker_id} className="flex items-center gap-3 min-w-[480px]">
                 <span className="w-16 shrink-0 text-xs font-mono font-semibold text-muted-ink">
                   {w.worker_id}
@@ -746,7 +855,9 @@ export function SimulatorWorkspace({
                   {segs.map((seg, i) => {
                     const leftPct = (seg.start_tick / maxGanttTick) * 100;
                     const widthPct = Math.max(1.5, ((seg.end_tick - seg.start_tick) / maxGanttTick) * 100);
-                    return (
+                    const latestDecision = snapshot.recent_decisions?.[snapshot.recent_decisions.length - 1] ?? null;
+
+  return (
                       <div
                         key={`${seg.packet_id}-${seg.start_tick}-${i}`}
                         title={`${seg.packet_id} on ${seg.worker_id} (t=${seg.start_tick}→${seg.end_tick}, ${seg.policy})`}
@@ -808,7 +919,9 @@ export function SimulatorWorkspace({
                     const isBest = bestRow?.id === r.id;
                     const waitDiff = bestRow ? (r.avg_wait - bestRow.avg_wait).toFixed(1) : "0.0";
                     const missDiff = bestRow ? r.deadline_miss - bestRow.deadline_miss : 0;
-                    return (
+                    const latestDecision = snapshot.recent_decisions?.[snapshot.recent_decisions.length - 1] ?? null;
+
+  return (
                       <tr key={r.id} className="border-b border-warm-divider tabular-nums">
                         <td className="py-2 pr-2 font-bold text-charcoal">
                           {r.policy} {r.repetitions > 1 ? <span className="text-[10px] text-subtle-ink">×{r.repetitions}</span> : null}
@@ -907,14 +1020,96 @@ export function SimulatorWorkspace({
         </div>
       </section>
 
+      {/* 9-MODULE DISCOVERY AREA */}
+      <section className="qx-card p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-charcoal">Simulator Modules &amp; OS Labs (All 9 Modules)</h2>
+            <p className="text-xs text-muted-ink">
+              Click any module card below to open its interactive visualizer and real backend telemetry.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-teal font-semibold">
+            Active: {OS_MODULES.find((m) => m.key === activeModule)?.label}
+          </span>
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {OS_MODULES.map((mod) => {
+            const Icon = mod.icon;
+            const isSelected = activeModule === mod.key;
+            let statusBadge = "Ready";
+            if (mod.key === "why_selected") {
+              statusBadge = latestDecision ? "Live" : "No run yet";
+            } else if (mod.key === "packet_trace") {
+              statusBadge = snapshot.tick > 0 ? "Live" : "No run yet";
+            } else if (mod.key === "recommender") {
+              statusBadge = snapshot.metrics.completed > 0 ? "Ready" : "Needs completed run";
+            } else if (mod.key === "asps_v3") {
+              statusBadge = snapshot.config.policy === "ASPS_V3" ? "Live" : "Ready";
+            } else if (mod.key === "emergency_lane") {
+              statusBadge = snapshot.emergency.active ? "Live" : "Ready";
+            } else if (mod.key === "banker_deadlock") {
+              statusBadge = snapshot.tick > 0 ? "Live" : "Ready";
+            } else if (mod.key === "protection_matrix") {
+              statusBadge = "Demo preview";
+            }
+
+            return (
+              <div
+                key={mod.key}
+                className={`rounded-card border p-3.5 flex flex-col justify-between gap-2.5 qx-smooth ${
+                  isSelected
+                    ? "border-teal bg-teal-soft/35 ring-1 ring-teal/30"
+                    : "border-warm-border bg-card hover:bg-surface/60"
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-charcoal flex items-center gap-1.5">
+                      <Icon className="h-4 w-4 text-teal" />
+                      {mod.label}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
+                        statusBadge === "Live"
+                          ? "bg-teal-soft text-teal border-teal-border"
+                          : statusBadge === "Demo preview"
+                          ? "bg-amberwarm-soft text-amberwarm-burnt border-amberwarm/30"
+                          : "bg-surface text-muted-ink border-warm-border"
+                      }`}
+                    >
+                      {statusBadge}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-ink">{mod.shortDesc}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModule(mod.key);
+                    document.getElementById("os-modules-workbench")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                  className={isSelected ? "qx-btn-primary py-1.5 px-3 text-xs w-full" : "qx-btn-secondary py-1.5 px-3 text-xs w-full"}
+                >
+                  Open Panel
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* ADVANCED OS LAB PANELS */}
       <AdvancedOsTabs
         snapshot={snapshot}
         token={token}
-        role={role}
-        isGuestDemo={isGuestDemo}
+        demoRole={demoRole}
+        onChangeDemoRole={setDemoRole}
         onSnapshotUpdate={setSnapshot}
         onHighlightPacket={setHighlightedPacketId}
+        activeTab={activeModule}
+        onTabChange={setActiveModule}
       />
 
       {/* PRESENTATION MODE NARRATION BAR */}

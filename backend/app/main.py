@@ -28,12 +28,14 @@ from .models import (
     CreateSimulationRequest,
     DiskLabRequest,
     EmergencyTestRequest,
+    EmergencyWalkthroughRequest,
     FeedbackRequest,
     JoinLabSessionRequest,
     LaunchTemplateRequest,
     LeaderboardModerateRequest,
     LeaderboardPublishRequest,
     PlatformSettingsRequest,
+    ProtectionDemoCheckRequest,
     ProtectionRevokeRequest,
     RecommendationRequest,
     SimConfig,
@@ -137,8 +139,8 @@ def create_app() -> FastAPI:
         limiter.check(f"guest-demo:{client_ip}", max_requests=15, window_seconds=300)
 
         token, guest_id, exp = issue_guest_token(ttl_seconds=3600)
-        cfg = SimConfig(users=10, bandwidth_mbps=50, workers=2, workload_size=40, seed=42, policy="ASPS", mode="replay")
-        engine = manager.create_simulation(owner_id=guest_id, title="Guest Demo Simulation", config=cfg)
+        cfg = SimConfig(users=10, bandwidth_mbps=50, workers=2, workload_size=40, seed=42, policy="ASPS", mode="replay", speed="guided")
+        engine = manager.create_simulation(owner_id=guest_id, title="QueueX Simulation Session", config=cfg)
         return {
             "token": token,
             "guest_id": guest_id,
@@ -147,9 +149,9 @@ def create_app() -> FastAPI:
             "run_id": engine.run_id,
             "snapshot": engine.build_snapshot().model_dump(),
             "limits": {
-                "max_workload_size": 40,
+                "max_workload_size": 50,
                 "persistent_history": False,
-                "note": "Temporary guest session — sign up to save history, run Auto Run, and export reports.",
+                "note": "Isolated anonymous visitor session — saved in this browser session.",
             },
         }
 
@@ -257,9 +259,6 @@ def create_app() -> FastAPI:
             eng.record_deny_event(role_label, "Change config", reason)
             raise HTTPException(status_code=403, detail=reason)
 
-        if user.is_guest and body.workload_size > 40:
-            raise HTTPException(status_code=403, detail="Guest demo is limited to 40 packets.")
-
         cfg, layout, workload_changed = eng.update_config(body)
         manager.run_to_sim[eng.run_id] = eng.simulation_id
         snap = eng.build_snapshot()
@@ -335,6 +334,13 @@ def create_app() -> FastAPI:
         snap = await manager.cancel_run(eng)
         return {"snapshot": snap.model_dump()}
 
+    @app.post("/api/runs/{run_id}/step")
+    async def step_run(run_id: str, user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
+        eng = _resolve_engine_by_run_or_404(run_id)
+        _check_control(user, eng)
+        snap = await manager.step_single_tick(eng, access_token=user.access_token, is_guest=user.is_guest)
+        return {"run_id": eng.run_id, "snapshot": snap.model_dump()}
+
     @app.post("/api/runs/{run_id}/add-result")
     async def add_run_result(run_id: str, user: AuthUser = Depends(get_current_user)) -> dict[str, Any]:
         eng = _resolve_engine_by_run_or_404(run_id)
@@ -389,14 +395,9 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         eng = _resolve_engine_or_404(simulation_id)
         _check_control(user, eng)
-        if user.is_guest:
-            raise HTTPException(
-                status_code=403,
-                detail="Auto Run (5 policies × 50 repetitions) requires a registered account.",
-            )
         limiter.check(f"autorun:{user.user_id}", max_requests=5, window_seconds=120)
         try:
-            prog = await manager.start_autorun(eng, access_token=user.access_token, is_guest=False)
+            prog = await manager.start_autorun(eng, access_token=user.access_token, is_guest=user.is_guest)
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
         return prog.model_dump()
@@ -452,7 +453,7 @@ def create_app() -> FastAPI:
     @app.get("/api/simulations/{simulation_id}/export.csv")
     async def export_simulation_csv(
         simulation_id: str,
-        user: AuthUser = Depends(get_registered_user),
+        user: AuthUser = Depends(get_current_user),
     ) -> StreamingResponse:
         eng = _resolve_engine_or_404(simulation_id)
         _check_read(user, eng)
@@ -576,8 +577,6 @@ def create_app() -> FastAPI:
             assert_lab_session_manager(user, sess["operator_id"])
 
         cfg = SimConfig(**tpl["config"])
-        if user.is_guest and cfg.workload_size > 40:
-            cfg = cfg.model_copy(update={"workload_size": 40})
 
         title = body.custom_title or f"Exp {tpl['code']}: {tpl['name']}"
         eng = manager.create_simulation(
@@ -722,6 +721,37 @@ def create_app() -> FastAPI:
         snap = eng.build_snapshot()
         await manager.broadcast(eng.simulation_id, snap.model_dump())
         return {"revoked": revoked, "snapshot": snap.model_dump()}
+
+    @app.post("/api/simulations/{simulation_id}/emergency/walkthrough")
+    async def emergency_walkthrough(
+        simulation_id: str,
+        body: EmergencyWalkthroughRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        eng = _resolve_engine_or_404(simulation_id)
+        _check_control(user, eng)
+        limiter.check(f"emg-walk:{user.user_id}", max_requests=20, window_seconds=120)
+        result = eng.run_emergency_walkthrough(
+            scenario=body.scenario,
+            bandwidth_mbps=body.bandwidth_mbps,
+        )
+        manager.run_to_sim[eng.run_id] = eng.simulation_id
+        await manager.broadcast(eng.simulation_id, eng.build_snapshot().model_dump())
+        return result
+
+    @app.post("/api/protection/demo-check")
+    async def protection_demo_check(
+        body: ProtectionDemoCheckRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        allowed, reason = protection.is_allowed(body.demo_role, body.action)
+        return {
+            "demo_role": body.demo_role,
+            "action": body.action,
+            "allowed": allowed,
+            "reason": reason,
+            "note": "Educational OS Protection Matrix simulation only — not production authentication.",
+        }
 
     @app.get("/api/simulations/{simulation_id}/pager")
     async def get_pager(

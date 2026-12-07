@@ -58,6 +58,42 @@ export function PacketTraceExplorer({
         <span className="text-xs text-muted-ink font-mono">{traces.length} packets</span>
       </div>
 
+      {/* Quick Filter Pills: All, Emergency, Completed, Missed, Dropped */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(
+          [
+            { key: "all", label: "All", status: "", emg: false },
+            { key: "emergency", label: "Emergency", status: "", emg: true },
+            { key: "completed", label: "Completed", status: "completed", emg: false },
+            { key: "missed", label: "Missed", status: "missed", emg: false },
+            { key: "dropped", label: "Dropped", status: "dropped", emg: false },
+          ] as const
+        ).map((pill) => {
+          const active =
+            pill.emg ? emergencyOnly && statusFilter === "" : !emergencyOnly && statusFilter === pill.status;
+          return (
+            <button
+              key={pill.key}
+              type="button"
+              onClick={() => {
+                setStatusFilter(pill.status);
+                setEmergencyOnly(pill.emg);
+              }}
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold border qx-smooth ${
+                active
+                  ? "bg-teal text-white border-teal"
+                  : "bg-card text-charcoal border-warm-border hover:bg-surface"
+              }`}
+            >
+              {pill.label}
+            </button>
+          );
+        })}
+        <span className="ml-auto text-[11px] font-mono text-muted-ink">
+          Current Tick: t={snapshot.tick}
+        </span>
+      </div>
+
       {/* Filters */}
       <div className="grid gap-2 sm:grid-cols-5">
         <div className="relative sm:col-span-2">
@@ -192,20 +228,33 @@ export function PacketTraceExplorer({
                   Recorded Lifecycle Timeline ({selected.timeline.length} events)
                 </div>
                 <ol className="space-y-2 border-l-2 border-teal-border pl-3.5">
-                  {selected.timeline.map((ev, i) => (
-                    <li key={`${ev.seq}-${i}`} className="text-xs space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-teal">t={ev.tick}</span>
-                        <span className="font-semibold text-charcoal">{ev.stage}</span>
-                        {ev.worker_id && (
-                          <span className="rounded bg-card border border-warm-border px-1.5 py-0.5 font-mono text-[10px]">
-                            {ev.worker_id}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-muted-ink">{ev.message}</p>
-                    </li>
-                  ))}
+                  {selected.timeline.map((ev, i) => {
+                    const isCurrentTick = ev.tick === snapshot.tick;
+                    return (
+                      <li
+                        key={`${ev.seq}-${i}`}
+                        className={`text-xs space-y-0.5 rounded px-2 py-1 ${
+                          isCurrentTick ? "bg-teal-soft/50 border border-teal-border" : ""
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-teal">t={ev.tick}</span>
+                          <span className="font-semibold text-charcoal">{ev.stage}</span>
+                          {isCurrentTick && (
+                            <span className="rounded bg-teal text-white px-1.5 py-0.5 text-[10px] font-bold">
+                              Current Tick
+                            </span>
+                          )}
+                          {ev.worker_id && (
+                            <span className="rounded bg-card border border-warm-border px-1.5 py-0.5 font-mono text-[10px]">
+                              {ev.worker_id}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-muted-ink">{ev.message}</p>
+                      </li>
+                    );
+                  })}
                 </ol>
               </div>
             </div>

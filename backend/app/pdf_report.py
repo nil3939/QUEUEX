@@ -41,7 +41,7 @@ def _draw_page_chrome(canvas, doc) -> None:
     canvas.line(18 * mm, 14 * mm, w - 18 * mm, 14 * mm)
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(MUTED)
-    canvas.drawString(18 * mm, 9 * mm, "QueueX V3 — Dept. of CSE, International Islamic University Chittagong · Simulation Report")
+    canvas.drawString(18 * mm, 9 * mm, "QueueX — Operating Systems Learning & Simulation Platform · Simulation Report")
     canvas.drawRightString(w - 18 * mm, 9 * mm, f"Page {doc.page}")
     canvas.restoreState()
 

@@ -21,10 +21,13 @@ from .models import (
 from .store import PlatformStore
 
 SPEED_DELAYS: dict[SpeedType, float] = {
-    "1x": 0.6,
-    "2x": 0.3,
-    "4x": 0.15,
+    "guided": 1.2,
+    "normal": 0.8,
+    "fast": 0.4,
     "instant": 0.0,
+    "1x": 0.8,
+    "2x": 0.4,
+    "4x": 0.2,
 }
 
 
@@ -173,7 +176,7 @@ class EngineManager:
                     engine.pause()
                     break
 
-                delay = SPEED_DELAYS.get(engine.config.speed, 0.6)
+                delay = SPEED_DELAYS.get(engine.config.speed, 1.2)
                 if delay > 0:
                     await asyncio.sleep(delay)
                 else:
@@ -232,6 +235,30 @@ class EngineManager:
         self._cancel_tick_task(engine.simulation_id)
         engine.cancel()
         snap = engine.build_snapshot()
+        await self.broadcast(engine.simulation_id, snap.model_dump())
+        return snap
+
+    async def step_single_tick(
+        self,
+        engine: SimulationEngine,
+        access_token: Optional[str] = None,
+        is_guest: bool = False,
+    ) -> SimulationSnapshot:
+        """Advance exactly 1 tick and pause so the user can inspect the step before continuing."""
+        self._cancel_tick_task(engine.simulation_id)
+        if engine.status == "completed":
+            return engine.build_snapshot()
+        snap = engine.step_tick(emit_snapshot=True)
+        if engine.status == "running":
+            engine.pause()
+            snap = engine.build_snapshot(tick_events=snap.events if snap else None)
+        await self.store.save_events(
+            run_id=engine.run_id,
+            simulation_id=engine.simulation_id,
+            events=snap.events,
+            access_token=access_token,
+            is_guest=is_guest,
+        )
         await self.broadcast(engine.simulation_id, snap.model_dump())
         return snap
 

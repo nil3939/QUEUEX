@@ -20,6 +20,7 @@
    - Emergency detection (`type in {hospital, fire, police, emergency_search}` AND `deadline - now <= 5`) set strictly in DETECT, never in generator; manual override token `EMG-2026` is Admin-only.
    - Banker's Algorithm tracks virtual `worker_slot` and `buffer_slot` resources with automatic wait-for graph cycle detection and recovery.
    - Logical memory frames map 1:1 to virtual buffer slots using first-fit allocation; Page Replacement runs FIFO, LRU, Clock (Second Chance), and Optimal on admitted packet IDs; Disk Lab runs FCFS, SSTF, SCAN, and C-SCAN on virtual tracks 0–199 (default direction: `"right"` / increasing, user-selectable).
-7. **Platform RBAC vs Educational Protection Matrix**:
-   - Real website RBAC uses `user`, `operator`, `admin` stored in `user_roles` (server-controlled).
-   - The educational OS Protection Access Matrix panel retains the teaching concept with `User` (formerly Viewer), `Operator`, and `Admin` and never grants real website privileges.
+7. **Platform Access & Educational Demo Roles (V3.1)**:
+   - Public website and simulator open directly without login using server-issued anonymous visitor session tokens (`/api/demo/session`), stored only in browser `sessionStorage`.
+   - The educational OS Protection Access Matrix and Demo Role views (`User`, `Operator`, `Admin`) are interactive teaching tools and never grant production account privileges.
+   - `GET /api/simulations/{id}/export.csv` and `GET /api/simulations/{id}/report.pdf` use authenticated `fetch(..., { headers: { Authorization: Bearer ... } })` blob downloads so anonymous sessions can export their own reports.

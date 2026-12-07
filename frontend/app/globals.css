@@ -77,4 +77,26 @@ body {
            text-status-critical border border-status-critical/30 font-medium text-sm px-4 py-2 rounded-control transition
            disabled:opacity-50 disabled:cursor-not-allowed;
   }
+
+  .qx-smooth {
+    transition: all 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.qx-reduced-motion *,
+.qx-reduced-motion *::before,
+.qx-reduced-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
 }

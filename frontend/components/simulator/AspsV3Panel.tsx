@@ -59,6 +59,43 @@ export function AspsV3Panel({
 
   return (
     <div className="space-y-5">
+      {/* Exact Implemented Formulas & Live Worked Example */}
+      <div className="qx-surface p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-charcoal">
+            Active ASPS Formulas (Exact Backend Implementation)
+          </h4>
+          <span className="rounded-full bg-card border border-warm-border px-2.5 py-0.5 text-[11px] font-mono font-semibold text-charcoal">
+            Active Policy: {snapshot.config.policy}
+          </span>
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2 text-xs">
+          <div className={`rounded-card border p-3 ${snapshot.config.policy === "ASPS" ? "border-teal bg-teal-soft/40" : "border-warm-border bg-card"}`}>
+            <div className="font-bold text-charcoal">ASPS v2 (Baseline Fixed Weights)</div>
+            <div className="font-mono text-[11px] text-teal mt-1">
+              Score = 0.10·P + 0.30·U + 0.10·A + 0.50·B (+ burst tie-break ≤ 2.0)
+            </div>
+          </div>
+          <div className={`rounded-card border p-3 ${snapshot.config.policy === "ASPS_V3" ? "border-teal bg-teal-soft/40" : "border-warm-border bg-card"}`}>
+            <div className="font-bold text-charcoal">ASPS v3 (Adaptive Weights &amp; Feasibility Gate)</div>
+            <div className="font-mono text-[11px] text-teal mt-1">
+              Score = {weights.P.toFixed(2)}·P + {weights.U.toFixed(2)}·U + {weights.A.toFixed(2)}·A + {weights.B.toFixed(2)}·B
+            </div>
+          </div>
+        </div>
+
+        {tele?.last_decision?.packet_id && (
+          <div className="rounded-control border border-warm-border bg-card px-3 py-2 text-xs text-charcoal">
+            <strong>Live Worked Packet ({tele.last_decision.packet_id}):</strong>{" "}
+            <span className="font-mono text-teal">
+              Score {(tele.last_decision.score ?? 0).toFixed(2)}
+            </span>{" "}
+            — {tele.last_decision.reason}
+          </div>
+        )}
+      </div>
+
       {/* Live Dynamic Weights & Scheduler Decision */}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="qx-surface p-4 space-y-3">
@@ -201,7 +238,7 @@ export function AspsV3Panel({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-card border border-warm-border px-3 py-2 text-xs">
               <span>
                 <Sparkles className="inline h-3.5 w-3.5 text-teal mr-1" />
-                Best Combined Score: <strong className="text-teal">{benchRes.best_by_combined_score}</strong> ({benchRes.num_seeds} seeds)
+                Best measured result: <strong className="text-teal">{benchRes.best_by_combined_score}</strong> ({benchRes.num_seeds} repeated seeds · {benchRes.workload})
               </span>
               <span className="font-mono text-[11px] text-muted-ink">
                 ASPS v3 vs v2 p-value (Score): {benchRes.significance_v3_vs_v2.combined_score_p_value} · (Miss%): {benchRes.significance_v3_vs_v2.deadline_miss_rate_p_value}

@@ -3,11 +3,13 @@ import type {
   AutoRunProgress,
   BenchmarkSuiteResult,
   DiskDirection,
+  EmergencyWalkthroughResult,
   ExperimentTemplate,
   LeaderboardEntry,
   PacketTraceItem,
   PolicyType,
   PresetType,
+  ProtectionDemoCheckResult,
   RecommendationResult,
   RunMode,
   RunResultSummary,
@@ -162,6 +164,12 @@ export const queuexApi = {
       token,
     }),
 
+  stepRun: (token: string, runId: string) =>
+    apiRequest<{ run_id: string; snapshot: SimulationSnapshot }>(`/api/runs/${runId}/step`, {
+      method: "POST",
+      token,
+    }),
+
   addResult: (token: string, runId: string) =>
     apiRequest<{
       result: RunResultSummary;
@@ -252,6 +260,46 @@ export const queuexApi = {
     a.remove();
     URL.revokeObjectURL(url);
   },
+
+  downloadCsvAudit: async (token: string, simulationId: string) => {
+    const resp = await fetch(`${QUEUEX_API_URL}/api/simulations/${simulationId}/export.csv`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) {
+      throw new ApiError("Could not export CSV audit.", resp.status);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `queuex-audit-${simulationId.slice(0, 8)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  runEmergencyWalkthrough: (
+    token: string,
+    simulationId: string,
+    scenario: "reserved_access" | "all_busy_fallback",
+    bandwidthMbps: number
+  ) =>
+    apiRequest<EmergencyWalkthroughResult>(
+      `/api/simulations/${simulationId}/emergency/walkthrough`,
+      {
+        method: "POST",
+        token,
+        body: { scenario, bandwidth_mbps: bandwidthMbps },
+      }
+    ),
+
+  checkProtectionDemo: (token: string, demoRole: string, action: string) =>
+    apiRequest<ProtectionDemoCheckResult>("/api/protection/demo-check", {
+      method: "POST",
+      token,
+      body: { demo_role: demoRole, action },
+    }),
 
   runRecommendation: (
     token: string,

@@ -14,13 +14,21 @@ def derive_slot_layout(bandwidth_mbps: int) -> SlotLayout:
     reserved_slots = max(1, round(0.20 * total_slots))
     normal_slots = total_slots - reserved_slots
     reserved_percent = round((reserved_slots / total_slots) * 100) if total_slots else 0
-    formula_text = f"{bandwidth_mbps} Mbps ÷ 5 = {total_slots} slots"
+    normal_mbps = normal_slots * 5
+    reserved_mbps = reserved_slots * 5
+    formula_text = (
+        f"{bandwidth_mbps} Mbps ÷ 5 = {total_slots} slots "
+        f"({normal_slots} Normal = {normal_mbps} Mbps, {reserved_slots} EMG = {reserved_mbps} Mbps)"
+    )
     return SlotLayout(
         bandwidth_mbps=bandwidth_mbps,
         total_slots=total_slots,
         reserved_slots=reserved_slots,
         normal_slots=normal_slots,
         reserved_percent=reserved_percent,
+        normal_mbps=normal_mbps,
+        reserved_mbps=reserved_mbps,
+        mbps_per_slot=5,
         formula_text=formula_text,
     )
 
@@ -304,3 +312,121 @@ def generate_live_packet(rng: random.Random, packet_num: int, now: int, users: i
 
 def clone_workload(source: list[Packet]) -> list[Packet]:
     return [copy.deepcopy(p) for p in source]
+
+
+def generate_emergency_walkthrough_workload(
+    scenario: str,
+    bandwidth_mbps: int = 50,
+    workers: int = 2,
+) -> list[Packet]:
+    """Deterministic teaching workloads executed by the real SimulationEngine for the
+    Emergency Lane — Priority Network Allocation walkthrough.
+    Note: is_emergency is ALWAYS False here; the backend DETECT stage sets it."""
+    layout = derive_slot_layout(bandwidth_mbps)
+    n_norm = layout.normal_slots
+    n_res = layout.reserved_slots
+    pkts: list[Packet] = []
+
+    # Tick 0: keep all normal workers busy for 5 ticks so arriving Tick 1 packets queue in buffer slots
+    for i in range(1, workers + 1):
+        pkts.append(
+            Packet(
+                id=f"P{i}",
+                arrival=0,
+                burst=5,
+                remaining=5,
+                priority=3,
+                size_kb=900,
+                deadline=18,
+                type="normal",
+                owner=f"U{i}",
+                is_emergency=False,
+            )
+        )
+
+    # Tick 1: fill ALL normal slots (n_norm/n_norm occupied)
+    for j in range(1, n_norm + 1):
+        idx = workers + j
+        prio = 1 if j == 1 else ((j % 3) + 2)
+        pkts.append(
+            Packet(
+                id=f"P{idx}",
+                arrival=1,
+                burst=4,
+                remaining=4,
+                priority=prio,
+                size_kb=750,
+                deadline=20,
+                type="normal",
+                owner=f"U{(j % 8) + 1}",
+                is_emergency=False,
+            )
+        )
+
+    if scenario == "reserved_access":
+        # Tick 2: eligible emergency packet arrives while all normal slots are 100% occupied
+        pkts.append(
+            Packet(
+                id="P-EMG-01",
+                arrival=2,
+                burst=2,
+                remaining=2,
+                priority=5,
+                size_kb=420,
+                deadline=6,  # deadline - now at t=2 is 4 <= 5
+                type="hospital",
+                owner="Ambulance-1",
+                is_emergency=False,
+            )
+        )
+        return pkts
+
+    # Scenario 2: all_busy_fallback — fill reserved slots too, then trigger lowest-priority normal eviction
+    # Tick 1: one emergency packet activates RW1 for 5 ticks
+    pkts.append(
+        Packet(
+            id="P-EMG-01",
+            arrival=1,
+            burst=5,
+            remaining=5,
+            priority=5,
+            size_kb=450,
+            deadline=6,
+            type="hospital",
+            owner="Ambulance-1",
+            is_emergency=False,
+        )
+    )
+    # Tick 2: fill all n_res reserved emergency slots while RW1 and normal workers remain busy
+    emg_types: list[PacketType] = ["fire", "police", "emergency_search", "hospital"]
+    for r in range(1, n_res + 1):
+        pkts.append(
+            Packet(
+                id=f"P-EMG-{r + 1:02d}",
+                arrival=2,
+                burst=3,
+                remaining=3,
+                priority=5,
+                size_kb=500,
+                deadline=7,  # deadline - now at t=2 is 5 <= 5
+                type=emg_types[(r - 1) % len(emg_types)],
+                owner=f"Dispatch-{r}",
+                is_emergency=False,
+            )
+        )
+    # Tick 3: another emergency arrives when BOTH normal (n_norm/n_norm) and reserved (n_res/n_res) are full!
+    pkts.append(
+        Packet(
+            id=f"P-EMG-{n_res + 2:02d}",
+            arrival=3,
+            burst=2,
+            remaining=2,
+            priority=5,
+            size_kb=380,
+            deadline=7,  # deadline - now at t=3 is 4 <= 5
+            type="emergency_search",
+            owner="Rescue-Unit",
+            is_emergency=False,
+        )
+    )
+    return pkts

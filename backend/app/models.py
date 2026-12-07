@@ -11,7 +11,7 @@ PacketType = Literal["normal", "hospital", "fire", "police", "emergency_search"]
 PacketStatus = Literal["waiting", "running", "completed", "missed", "dropped"]
 PlatformRole = Literal["user", "operator", "admin", "guest"]
 AccountStatus = Literal["active", "suspended", "pending"]
-SpeedType = Literal["1x", "2x", "4x", "instant"]
+SpeedType = Literal["guided", "normal", "fast", "instant", "1x", "2x", "4x"]
 PresetType = Literal[
     "normal",
     "heavy_flood",
@@ -40,6 +40,9 @@ class SlotLayout(BaseModel):
     reserved_slots: int
     normal_slots: int
     reserved_percent: int
+    normal_mbps: int = 40
+    reserved_mbps: int = 10
+    mbps_per_slot: int = 5
     formula_text: str
 
 
@@ -51,7 +54,7 @@ class SimConfig(BaseModel):
     seed: int = Field(default=42, ge=0, le=2_147_483_647)
     policy: PolicyType = Field(default="ASPS")
     mode: RunMode = Field(default="replay")
-    speed: SpeedType = Field(default="1x")
+    speed: SpeedType = Field(default="guided")
     quantum: int = Field(default=4, ge=4, le=4)
     runs: int = Field(default=50, ge=50, le=50)
     preset: Optional[PresetType] = Field(default=None)
@@ -385,3 +388,20 @@ class LeaderboardPublishRequest(BaseModel):
 class LeaderboardModerateRequest(BaseModel):
     moderated_hidden: bool
     reason: str = Field(min_length=3, max_length=240)
+
+
+class EmergencyWalkthroughRequest(BaseModel):
+    scenario: Literal["reserved_access", "all_busy_fallback"] = "reserved_access"
+    bandwidth_mbps: int = Field(default=50)
+
+    @field_validator("bandwidth_mbps")
+    @classmethod
+    def validate_emg_bw(cls, v: int) -> int:
+        if v not in ALLOWED_BANDWIDTHS:
+            raise ValueError(f"bandwidth_mbps must be one of {sorted(ALLOWED_BANDWIDTHS)}")
+        return v
+
+
+class ProtectionDemoCheckRequest(BaseModel):
+    demo_role: Literal["Admin", "Operator", "User"]
+    action: str

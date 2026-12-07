@@ -7,19 +7,19 @@ import {
   Layers,
   Lock,
   ShieldAlert,
-  Users,
+  Sparkles,
 } from "lucide-react";
 
 const FEATURE_CARDS = [
   {
     icon: Cpu,
-    title: "Five Scheduling Policies",
-    desc: "Compare FCFS, SJF, Round Robin (q=4), Priority, and ASPS v2 on identical seeded workloads.",
+    title: "Scheduling Policies",
+    desc: "Compare FCFS, SJF, Round Robin (q=4), Priority, ASPS v2, and ASPS v3 on identical seeded workloads.",
   },
   {
     icon: ShieldAlert,
-    title: "ASPS Starvation Prevention",
-    desc: "Balanced priority, deadline urgency, aging rescue, and short-burst bonus with live score inspection.",
+    title: "Emergency Lane Allocation",
+    desc: "Guided step-by-step visualization showing how reserved virtual Wi-Fi slots admit emergencies even when normal slots are full.",
   },
   {
     icon: Layers,
@@ -28,18 +28,18 @@ const FEATURE_CARDS = [
   },
   {
     icon: Activity,
-    title: "Measured Analytics & Auto Run",
-    desc: "Live waiting-time charts, Miss vs Drop breakdown, Gantt timelines, and 5×50 automated benchmarks.",
+    title: "Decision Inspector & Traces",
+    desc: "Inspect why each packet was selected, step through full packet lifecycles, and highlight execution on the Gantt chart.",
   },
   {
     icon: HardDrive,
-    title: "Full OS Lab Suite",
-    desc: "Automatic emergency lane, Banker's deadlock detection, FIFO/LRU/Clock/Optimal pager, and Disk Lab.",
+    title: "Banker, Pager & Disk Labs",
+    desc: "Interactive Banker's safety checks, FIFO/LRU/Clock/Optimal page replacement, and virtual 0–199 disk scheduling.",
   },
   {
-    icon: Users,
-    title: "Multi-User & Shared Lab Rooms",
-    desc: "Isolated Supabase-authenticated workspaces for Users, Operator-led classroom sessions, and Admin oversight.",
+    icon: Sparkles,
+    title: "12 Ready-Made Experiments",
+    desc: "Launch guided OS lab scenarios immediately with zero login required — from FCFS Convoy Effect to Multi-Worker Throughput.",
   },
 ];
 
@@ -47,7 +47,7 @@ const PIPELINE_STEPS = [
   {
     step: "01",
     title: "Configure Virtual Workload",
-    text: "Choose users (1–30), bandwidth (10–100 Mbps), workers, seed, and replay or live mode.",
+    text: "Choose producers (1–30), virtual bandwidth (10–100 Mbps), workers, seed, and Guided playback speed.",
   },
   {
     step: "02",
@@ -56,13 +56,13 @@ const PIPELINE_STEPS = [
   },
   {
     step: "03",
-    title: "Observe Live State",
-    text: "Track buffer frames, worker lanes, Gantt segments, ASPS scores, and fairness warnings over WebSockets.",
+    title: "Observe Every Stage",
+    text: "Step through buffer admission, emergency detection, worker execution, and decision explanations live.",
   },
   {
     step: "04",
-    title: "Compare Measured Outcomes",
-    text: "Rank completed seeded runs by combined score without fabricating or pre-filling results.",
+    title: "Compare & Export",
+    text: "Compare measured outcomes across policies, run the Recommender, and download A4 PDF or CSV reports.",
   },
 ];
 
@@ -71,7 +71,7 @@ const ALGO_PREVIEW = [
   { name: "SJF", tag: "Shortest Burst", summary: "Minimizes average wait for short bursts, but long packets risk starvation." },
   { name: "RR (q=4)", tag: "Time-Sliced", summary: "Fair 4-tick quantum rotation; repeated requeuing can raise deadline misses." },
   { name: "PRIORITY", tag: "Strict Priority", summary: "Highest priority (5) first; no aging, so low-priority packets can starve." },
-  { name: "ASPS v2", tag: "Adaptive Score", summary: "0.10·P + 0.30·U + 0.10·A + 0.50·B with <=2pt burst tie-break to prevent starvation." },
+  { name: "ASPS v2 / v3", tag: "Adaptive Score", summary: "Combines priority, deadline urgency, aging rescue, and burst intelligence to curb starvation." },
 ];
 
 export default function HomePage() {
@@ -82,33 +82,33 @@ export default function HomePage() {
         <div className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-teal-border bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
             <Lock className="h-3.5 w-3.5" />
-            Operating Systems Learning &amp; Simulation Platform · Dept. of CSE, IIUC
+            Operating Systems Learning &amp; Simulation Platform
           </div>
           <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-charcoal leading-tight">
             Adaptive Packet Scheduling &amp; Starvation Prevention Simulator
           </h1>
           <p className="text-base sm:text-lg text-muted-ink leading-relaxed">
-            QueueX is an interactive Operating Systems laboratory for university students, lab
-            operators, and instructors. Run deterministic Python scheduling simulations, inspect
-            bounded buffers and Banker&apos;s safety states in real time, and compare measured outcomes
-            across five scheduling policies.
+            QueueX helps students clearly see what happens inside an Operating Systems scheduler:
+            which packet was selected, why it won, how bounded buffers and emergency Wi-Fi capacity
+            allocation work, and how scheduling policies compare — directly in your browser with no
+            account required.
           </p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Link href="/demo" className="qx-btn-primary px-5 py-2.5">
-              Try Live Demo
+              Open Simulator
               <ArrowRight className="h-4 w-4" />
             </Link>
-            <Link href="/sign-up" className="qx-btn-amber px-5 py-2.5">
-              Create Account
+            <Link href="/experiments" className="qx-btn-amber px-5 py-2.5">
+              Try Simulation Templates
             </Link>
             <Link href="/algorithms" className="qx-btn-secondary px-5 py-2.5">
-              Explore Algorithms
+              Explore QueueX
             </Link>
           </div>
           <p className="text-xs text-subtle-ink pt-2">
-            Educational simulator notice: QueueX models virtual packet traffic, buffers, memory
-            frames, and disk tracks for learning. It is not a real network packet capture or router
-            management tool.
+            Educational simulator notice: QueueX models virtual packet traffic, network bandwidth,
+            buffer slots, workers, memory frames, and disk tracks. It does not capture real network
+            packets or control physical Wi-Fi hardware.
           </p>
         </div>
       </section>
@@ -116,10 +116,9 @@ export default function HomePage() {
       {/* Feature Highlights */}
       <section className="space-y-6">
         <div className="space-y-1">
-          <h2 className="text-2xl font-bold text-charcoal">Core Platform Capabilities</h2>
+          <h2 className="text-2xl font-bold text-charcoal">Core Simulator Capabilities</h2>
           <p className="text-sm text-muted-ink">
-            Built around a deterministic Python FastAPI engine, Supabase PostgreSQL persistence, and
-            role-based access control.
+            Interactive visualizations backed by a deterministic Python FastAPI Operating Systems engine.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -144,7 +143,7 @@ export default function HomePage() {
           <div>
             <h2 className="text-2xl font-bold text-charcoal">How QueueX Works</h2>
             <p className="text-sm text-muted-ink">
-              Every visual counter, chart point, and comparison row is produced by the backend engine.
+              Every visual counter, chart point, and decision explanation comes directly from the backend engine.
             </p>
           </div>
           <Link href="/how-it-works" className="text-sm font-medium text-teal hover:underline">
@@ -168,9 +167,9 @@ export default function HomePage() {
       <section className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-bold text-charcoal">Five Scheduling Policies</h2>
+            <h2 className="text-2xl font-bold text-charcoal">Scheduling Policies</h2>
             <p className="text-sm text-muted-ink">
-              Evaluated fairly on the exact same deep-copied source workload in Seeded Replay mode.
+              Evaluated fairly on identical deep-copied source workloads in Seeded Replay mode.
             </p>
           </div>
           <Link href="/algorithms" className="text-sm font-medium text-teal hover:underline">
@@ -192,19 +191,19 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Academic Context */}
+      {/* Team & Launch Banner */}
       <section className="qx-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-bold text-charcoal">
-            Department of Computer Science and Engineering · International Islamic University Chittagong
+            Operating Systems Learning &amp; Simulation Platform
           </h2>
           <p className="text-sm text-muted-ink">
-            Developed by Rudra Arindom Niloy, Ifthekar Uddin Jewel, and Raihan Mostafa Ohi.
-            Designed for classroom demonstrations, reproducible benchmarks, and hands-on OS lab exercises.
+            Developed by Rudra Arindom Niloy, Ifthekar Uddin Jewel, and Raihan Mostafa Ohi
+            (International Islamic University Chittagong). Ready for classroom demonstrations and hands-on OS labs.
           </p>
         </div>
         <Link href="/demo" className="qx-btn-primary shrink-0">
-          Launch Interactive Demo
+          Open Simulator
         </Link>
       </section>
     </div>

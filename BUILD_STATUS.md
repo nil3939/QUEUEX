@@ -16,9 +16,16 @@
 - [x] **Phase 8 — History, Reports & Admin Tools**: Personal history page, CSV audit export, Admin user promotion/demotion/suspension with audit logs, system health view.
 - [x] **Phase 9 — Deployment Configuration**: Vercel-ready Next.js production build, `backend/Dockerfile` with `/api/health` healthcheck, documented env vars and deployment guide in `README.md`.
 - [x] **Phase 10 — Local Verification**:
-  - Backend pytest (`python -m pytest -q`): **18 passed, 0 failed, 0 skipped** (10.25s).
+  - Backend pytest (`python -m pytest -v`): **35 passed, 0 failed, 0 skipped** (including V3.1 emergency walkthrough, step playback, and no-victim capacity tests).
   - Frontend typecheck (`npm run typecheck`): **PASSED** (0 errors).
-  - Frontend production build (`npm run build`): **PASSED** (Next.js 15.5.29, 31 routes compiled, 0 errors).
+  - Frontend production build (`npm run build`): **PASSED** (Next.js 15.5.29, 0 errors).
+
+## V3.1 Interactive Upgrade Summary
+- **Open Simulator & Website Cleanup**: Removed `/os-concepts`, `/documentation`, and all login/signup/auth gates (`(auth)/*`, Supabase client wrappers). Direct open access via anonymous browser session (`/api/demo/session`), with educational **Demo Role** views (`User` / `Operator` / `Admin`) clearly labeled as non-production demonstrations.
+- **Slower Guided Playback**: Default `Guided` (`1.2s`/tick), `Normal` (`0.8s`), `Fast` (`0.4s`), `Instant`, plus `Step / Next Event` (`POST /api/runs/{run_id}/step`), `Reduce Motion` toggle, and `What is happening now / Why / Next` narration.
+- **9 Discoverable OS Modules**: `Why Selected?`, `Packet Trace`, `Recommender`, `ASPS v3 & Benchmarks`, `Emergency Lane`, `Banker & Deadlock`, `Memory & Pager`, `Disk Lab`, and `Protection Matrix`.
+- **Emergency Lane Priority Network Allocation**: Guided 5-stage `Run Emergency Allocation Demo` and 3-stage `All Slots Busy — Emergency Fallback` powered by backend `/api/simulations/{id}/emergency/walkthrough`, with `10/25/50/100` Mbps virtual bandwidth selector (`1 virtual slot = 5 Mbps`).
+- **Branding Cleanup**: Removed `Dept. of CSE, IIUC` across UI, footer, simulator header, and PDF report chrome.
 
 ## Live Deployment Status
 - **Frontend (Vercel):** `https://queuex-gamma.vercel.app` (Next.js App Router, auto-deployed from `nil3939/QUEUEX` `main`, all 5 production environment variables configured).
