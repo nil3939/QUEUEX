@@ -30,15 +30,22 @@ from .models import (
     EmergencyTestRequest,
     FeedbackRequest,
     JoinLabSessionRequest,
+    LaunchTemplateRequest,
+    LeaderboardModerateRequest,
+    LeaderboardPublishRequest,
     PlatformSettingsRequest,
     ProtectionRevokeRequest,
+    RecommendationRequest,
     SimConfig,
     StartRunRequest,
 )
 from .pager import run_page_replacement
+from .pdf_report import generate_simulation_pdf_report
 from .protection import ProtectionMatrix
 from .rate_limits import SlidingWindowRateLimiter
+from .recommender import run_recommendation
 from .store import PlatformStore
+from .templates import get_template_by_id, list_templates
 from .websocket import ws_router
 
 load_dotenv()
@@ -342,10 +349,37 @@ def create_app() -> FastAPI:
             access_token=user.access_token,
             is_guest=user.is_guest,
         )
+        # Also record completed backend-verified run into private Benchmark Leaderboard (deduplicated)
+        snap = eng.build_snapshot()
+        arrived = max(1, snap.metrics.total_arrived)
+        completed = snap.metrics.completed
+        await store.submit_leaderboard_entry(
+            owner_id=eng.owner_id,
+            simulation_id=eng.simulation_id,
+            run_id=eng.run_id,
+            policy=eng.config.policy,
+            workload_type=eng.config.preset or "custom",
+            packet_count=eng.config.workload_size,
+            worker_count=eng.config.workers,
+            buffer_capacity=eng.slot_layout.total_slots,
+            seed=eng.config.seed,
+            metrics={
+                "avg_wait": snap.metrics.avg_wait,
+                "avg_turnaround": snap.metrics.avg_turnaround,
+                "throughput": completed / max(1, snap.tick),
+                "drop_rate": (snap.metrics.dropped / arrived) * 100.0,
+                "deadline_miss_rate": (snap.metrics.deadline_miss / max(1, completed)) * 100.0,
+                "jains_fairness": snap.asps_v3_telemetry.get("jains_fairness_index", 1.0),
+                "worker_utilization": min(100.0, (eng._busy_worker_ticks / max(1, snap.tick * eng.config.workers)) * 100.0),
+                "combined_score": snap.metrics.combined_score,
+            },
+            access_token=user.access_token,
+            is_guest=user.is_guest,
+        )
         return {
             "result": row.model_dump(),
             "results": [r.model_dump() for r in eng.get_results()],
-            "snapshot": eng.build_snapshot().model_dump(),
+            "snapshot": snap.model_dump(),
         }
 
     @app.post("/api/simulations/{simulation_id}/autorun")
@@ -435,6 +469,204 @@ def create_app() -> FastAPI:
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="queuex-{simulation_id[:8]}-audit.csv"'},
         )
+
+    # ================================================================
+    # SIX ADVANCED FEATURES: INSPECTOR, TRACES, PDF, RECOMMENDER, TEMPLATES, LEADERBOARD
+    # ================================================================
+
+    @app.get("/api/simulations/{simulation_id}/decisions")
+    async def get_simulation_decisions(
+        simulation_id: str,
+        packet_id: Optional[str] = Query(default=None),
+        limit: int = Query(default=150, ge=1, le=500),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        eng = _resolve_engine_or_404(simulation_id)
+        _check_read(user, eng)
+        return {
+            "simulation_id": simulation_id,
+            "policy": eng.config.policy,
+            "items": eng.get_decisions(packet_id=packet_id, limit=limit),
+        }
+
+    @app.get("/api/simulations/{simulation_id}/traces")
+    async def get_simulation_traces(
+        simulation_id: str,
+        search: str = Query(default=""),
+        priority: Optional[int] = Query(default=None, ge=1, le=5),
+        status_filter: Optional[str] = Query(default=None, alias="status"),
+        worker_id: Optional[str] = Query(default=None),
+        emergency_only: bool = Query(default=False),
+        dropped_only: bool = Query(default=False),
+        missed_only: bool = Query(default=False),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        eng = _resolve_engine_or_404(simulation_id)
+        _check_read(user, eng)
+        traces = eng.get_packet_traces(
+            search=search,
+            priority=priority,
+            status_filter=status_filter,
+            worker_id=worker_id,
+            emergency_only=emergency_only,
+            dropped_only=dropped_only,
+            missed_only=missed_only,
+        )
+        return {"simulation_id": simulation_id, "total": len(traces), "items": traces}
+
+    @app.get("/api/simulations/{simulation_id}/report.pdf")
+    async def download_simulation_pdf(
+        simulation_id: str,
+        user: AuthUser = Depends(get_current_user),
+    ) -> StreamingResponse:
+        eng = _resolve_engine_or_404(simulation_id)
+        _check_read(user, eng)
+        sim_title = store.simulations.get(simulation_id, {}).get("title", "QueueX Scheduling Experiment")
+        pdf_bytes, report_id = generate_simulation_pdf_report(eng, title=sim_title)
+        return StreamingResponse(
+            iter([pdf_bytes]),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="queuex-report-{report_id}.pdf"',
+                "X-QueueX-Report-Id": report_id,
+            },
+        )
+
+    @app.post("/api/recommendations/run")
+    async def run_algorithm_recommendation(
+        body: RecommendationRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        limiter.check(f"recommend:{user.user_id}", max_requests=12, window_seconds=120)
+        source_wl = None
+        cfg = body.config
+        if body.simulation_id:
+            eng = _resolve_engine_or_404(body.simulation_id)
+            _check_read(user, eng)
+            cfg = eng.config
+            source_wl = eng.source_workload
+        if cfg is None:
+            cfg = SimConfig()
+        return run_recommendation(
+            config=cfg,
+            objective=body.objective,
+            source_workload=source_wl,
+            include_asps_v3=body.include_asps_v3,
+        )
+
+    @app.get("/api/templates")
+    async def get_experiment_templates() -> dict[str, Any]:
+        items = list_templates()
+        return {"total": len(items), "items": items}
+
+    @app.post("/api/templates/{template_id}/launch", status_code=201)
+    async def launch_experiment_template(
+        template_id: str,
+        body: LaunchTemplateRequest,
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        tpl = get_template_by_id(template_id)
+        if tpl is None:
+            raise HTTPException(status_code=404, detail="Experiment template not found.")
+
+        if body.shared_lab_session_id:
+            sess = store.shared_lab_sessions.get(body.shared_lab_session_id)
+            if not sess:
+                raise HTTPException(status_code=404, detail="Shared lab session not found.")
+            assert_lab_session_manager(user, sess["operator_id"])
+
+        cfg = SimConfig(**tpl["config"])
+        if user.is_guest and cfg.workload_size > 40:
+            cfg = cfg.model_copy(update={"workload_size": 40})
+
+        title = body.custom_title or f"Exp {tpl['code']}: {tpl['name']}"
+        eng = manager.create_simulation(
+            owner_id=user.user_id,
+            title=title,
+            config=cfg,
+            shared_lab_session_id=body.shared_lab_session_id,
+        )
+        await store.save_simulation(
+            simulation_id=eng.simulation_id,
+            owner_id=user.user_id,
+            title=title,
+            config=eng.config,
+            status=eng.status,
+            shared_lab_session_id=body.shared_lab_session_id,
+            access_token=user.access_token,
+            is_guest=user.is_guest,
+        )
+        return {
+            "template": tpl,
+            "simulation_id": eng.simulation_id,
+            "run_id": eng.run_id,
+            "snapshot": eng.build_snapshot().model_dump(),
+        }
+
+    @app.get("/api/leaderboard")
+    async def get_leaderboard(
+        scope: str = Query(default="mine", pattern="^(mine|public|all)$"),
+        policy: Optional[str] = Query(default=None),
+        workload_type: Optional[str] = Query(default=None),
+        packet_count: Optional[int] = Query(default=None),
+        worker_count: Optional[int] = Query(default=None),
+        buffer_capacity: Optional[int] = Query(default=None),
+        benchmark_version: Optional[str] = Query(default=None),
+        sort_by: str = Query(
+            default="combined_score",
+            pattern="^(combined_score|avg_wait|avg_turnaround|throughput|drop_rate|deadline_miss_rate|jains_fairness|worker_utilization)$",
+        ),
+        user: AuthUser = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        items = store.list_leaderboard(
+            caller_id=user.user_id,
+            caller_role=user.role,
+            scope=scope,
+            policy=policy,
+            workload_type=workload_type,
+            packet_count=packet_count,
+            worker_count=worker_count,
+            buffer_capacity=buffer_capacity,
+            benchmark_version=benchmark_version,
+            sort_by=sort_by,
+        )
+        return {"scope": scope, "sample_size": len(items), "items": items}
+
+    @app.post("/api/leaderboard/{entry_id}/visibility")
+    async def toggle_leaderboard_visibility(
+        entry_id: str,
+        body: LeaderboardPublishRequest,
+        user: AuthUser = Depends(get_registered_user),
+    ) -> dict[str, Any]:
+        try:
+            updated = await store.set_leaderboard_visibility(
+                entry_id=entry_id,
+                owner_id=user.user_id,
+                is_public=body.is_public,
+                is_admin=(user.role == "admin"),
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Leaderboard entry not found.")
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        return {"entry": updated}
+
+    @app.post("/api/admin/leaderboard/{entry_id}/moderate")
+    async def admin_moderate_leaderboard(
+        entry_id: str,
+        body: LeaderboardModerateRequest,
+        user: AuthUser = Depends(require_roles("admin")),
+    ) -> dict[str, Any]:
+        try:
+            updated = await store.moderate_leaderboard_entry(
+                entry_id=entry_id,
+                actor_id=user.user_id,
+                hidden=body.moderated_hidden,
+                reason=body.reason,
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Leaderboard entry not found.")
+        return {"entry": updated}
 
     # ================================================================
     # EMERGENCY OVERRIDE, PAGER, DISK LAB, PROTECTION MATRIX

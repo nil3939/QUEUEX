@@ -27,7 +27,7 @@ from .models import (
     WaitForEdge,
     WorkerState,
 )
-from .policies import annotate_asps_scores, select_packet, sort_queue_for_display
+from .policies import annotate_asps_scores, build_decision_explanation, select_packet, sort_queue_for_display
 from .workload import clone_workload, derive_slot_layout, generate_live_packet, generate_workload
 
 
@@ -113,6 +113,7 @@ class SimulationEngine:
         self._wait_history: list[WaitChartPoint] = []
         self._admitted_trace: list[str] = []
         self._comparison_results: list[RunResultSummary] = []
+        self._decisions: list[dict] = []
 
         # Live mode generator state
         self._live_rng = random.Random(self.config.seed)
@@ -206,6 +207,7 @@ class SimulationEngine:
         self._downside_events = []
         self._wait_history = []
         self._admitted_trace = []
+        self._decisions = []
         self._live_rng = random.Random(self.config.seed + 101)
         self._live_counter = 0
 
@@ -648,6 +650,18 @@ class SimulationEngine:
                     self._emit("BANKER", b_msg, packet_id=chosen.id, worker_id=w.worker_id, tick_events=tick_events)
                     continue
 
+                decision_rec = build_decision_explanation(
+                    queue_before_pick=list(self._waiting_queue),
+                    policy=self.config.policy,
+                    now=self.tick,
+                    selected=chosen,
+                    worker_id=w.worker_id,
+                    reason=reason,
+                    asps_v3_weights=self.asps_v3.weights if self.config.policy == "ASPS_V3" else None,
+                )
+                decision_rec["decision_id"] = len(self._decisions) + 1
+                self._decisions.append(decision_rec)
+
                 self._waiting_queue.remove(chosen)
                 self._ready_packets_sem.acquire(blocking=False)
                 self._release_slot(chosen.slot_id)
@@ -867,6 +881,132 @@ class SimulationEngine:
     def get_admitted_trace(self) -> list[str]:
         return list(self._admitted_trace)
 
+    def get_decisions(self, packet_id: Optional[str] = None, limit: int = 200) -> list[dict]:
+        items = self._decisions
+        if packet_id:
+            items = [d for d in items if d["selected_packet_id"] == packet_id or any(c["packet_id"] == packet_id for c in d["candidates"])]
+        return list(items[-limit:])
+
+    def get_packet_traces(
+        self,
+        search: str = "",
+        priority: Optional[int] = None,
+        status_filter: Optional[str] = None,
+        worker_id: Optional[str] = None,
+        emergency_only: bool = False,
+        dropped_only: bool = False,
+        missed_only: bool = False,
+    ) -> list[dict]:
+        """Assemble factual per-packet lifecycle traces strictly from recorded events,
+        decisions, and Gantt segments. Never fabricates missing historical events."""
+        events_by_pkt: dict[str, list[SimulationEvent]] = {}
+        for ev in self._events:
+            if ev.packet_id:
+                events_by_pkt.setdefault(ev.packet_id, []).append(ev)
+
+        decisions_by_pkt: dict[str, list[dict]] = {}
+        for dec in self._decisions:
+            decisions_by_pkt.setdefault(dec["selected_packet_id"], []).append(dec)
+
+        gantt_by_pkt: dict[str, list[GanttSegment]] = {}
+        for seg in self._gantt:
+            gantt_by_pkt.setdefault(seg.packet_id, []).append(seg)
+
+        traces: list[dict] = []
+        for pkt in self._all_packets:
+            if search and search.lower() not in pkt.id.lower() and search.lower() not in pkt.owner.lower():
+                continue
+            if priority is not None and pkt.priority != priority:
+                continue
+            if status_filter and pkt.status != status_filter:
+                continue
+            if emergency_only and not pkt.is_emergency:
+                continue
+            if dropped_only and pkt.status != "dropped":
+                continue
+            if missed_only and pkt.status != "missed":
+                continue
+
+            pkt_events = events_by_pkt.get(pkt.id, [])
+            pkt_segs = gantt_by_pkt.get(pkt.id, [])
+            workers_used = []
+            for s in pkt_segs:
+                if s.worker_id not in workers_used:
+                    workers_used.append(s.worker_id)
+            if worker_id and worker_id not in workers_used:
+                continue
+
+            requeue_count = sum(1 for e in pkt_events if e.kind in ("QUANTUM", "PREEMPT"))
+            admitted = any(e.kind == "ARRIVE" for e in pkt_events)
+            waiting_time = (pkt.start - pkt.arrival) if pkt.start is not None else (
+                (self.tick - pkt.arrival) if pkt.status == "waiting" else None
+            )
+            turnaround_time = (pkt.finish - pkt.arrival) if pkt.finish is not None else None
+
+            timeline: list[dict] = [
+                {
+                    "stage": "Generated",
+                    "tick": pkt.arrival,
+                    "seq": 0,
+                    "kind": "GENERATED",
+                    "worker_id": None,
+                    "message": f"Packet {pkt.id} generated (P{pkt.priority}, burst={pkt.burst}, deadline={pkt.deadline}, type={pkt.type}, owner={pkt.owner})",
+                }
+            ]
+            for ev in pkt_events:
+                stage_map = {
+                    "ARRIVE": "Buffer Admitted & Queued",
+                    "EMERGENCY_ON": "Emergency Lane Activated",
+                    "PICK": "Selected & Assigned to Worker",
+                    "QUANTUM": "RR Quantum Requeued",
+                    "PREEMPT": "Emergency Preempted",
+                    "COMPLETE": "Processing Completed",
+                    "MISS": "Deadline Missed",
+                    "DROP": "Dropped",
+                }
+                timeline.append(
+                    {
+                        "stage": stage_map.get(ev.kind, ev.kind),
+                        "tick": ev.tick,
+                        "seq": ev.seq,
+                        "kind": ev.kind,
+                        "worker_id": ev.worker_id,
+                        "message": ev.message,
+                    }
+                )
+
+            drop_or_miss_reason = pkt.drop_reason
+            if not drop_or_miss_reason and pkt.status == "missed" and pkt.finish is not None:
+                drop_or_miss_reason = f"Finished at tick {pkt.finish} > deadline {pkt.deadline}"
+
+            traces.append(
+                {
+                    "packet_id": pkt.id,
+                    "type": pkt.type,
+                    "owner": pkt.owner,
+                    "priority": pkt.priority,
+                    "arrival": pkt.arrival,
+                    "burst": pkt.burst,
+                    "remaining": pkt.remaining,
+                    "deadline": pkt.deadline,
+                    "size_kb": pkt.size_kb,
+                    "is_emergency": pkt.is_emergency,
+                    "start": pkt.start,
+                    "finish": pkt.finish,
+                    "waiting_time": waiting_time,
+                    "turnaround_time": turnaround_time,
+                    "worker_history": workers_used,
+                    "buffer_admitted": admitted,
+                    "requeue_count": requeue_count,
+                    "status": pkt.status,
+                    "drop_or_miss_reason": drop_or_miss_reason,
+                    "decisions": decisions_by_pkt.get(pkt.id, []),
+                    "gantt_segments": [s.model_dump() for s in pkt_segs],
+                    "timeline": timeline,
+                }
+            )
+        return traces
+
     def trigger_manual_emergency(self, token: str, actor_label: str) -> bool:
         ok = self.emergency.activate_manual_override(token, self.tick, actor_label)
         if ok:
@@ -945,4 +1085,5 @@ class SimulationEngine:
             narration=_banglish_narration(recent_ev, self.config.policy),
             admitted_trace_count=len(self._admitted_trace),
             asps_v3_telemetry=self.asps_v3.build_telemetry(self._all_packets, self._waiting_queue, self.tick),
+            recent_decisions=list(self._decisions[-25:]),
         )

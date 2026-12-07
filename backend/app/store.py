@@ -46,6 +46,7 @@ class PlatformStore:
         self.shared_lab_members: dict[str, list[dict[str, Any]]] = {}
         self.audit_logs: list[dict[str, Any]] = []
         self.feedback_items: list[dict[str, Any]] = []
+        self.leaderboard_entries: dict[str, dict[str, Any]] = {}
         self.platform_settings: dict[str, Any] = {
             "allow_guest_demo": os.getenv("QUEUEX_ALLOW_GUEST_DEMO", "true").lower() == "true",
             "max_active_runs_per_user": int(os.getenv("QUEUEX_MAX_ACTIVE_RUNS_PER_USER", "3")),
@@ -618,3 +619,138 @@ class PlatformStore:
         if self.use_supabase and self.secret_key:
             await self._sb_request("POST", "feedback", json_body=entry, use_service=True)
         return {"id": entry["id"], "status": "received", "created_at": entry["created_at"]}
+
+    # ---- Benchmark Leaderboard (Private by default, opt-in anonymized public) ----
+
+    async def submit_leaderboard_entry(
+        self,
+        owner_id: str,
+        simulation_id: str,
+        run_id: str,
+        policy: str,
+        workload_type: str,
+        packet_count: int,
+        worker_count: int,
+        buffer_capacity: int,
+        seed: int,
+        metrics: dict[str, float],
+        access_token: Optional[str] = None,
+        is_guest: bool = False,
+    ) -> dict[str, Any]:
+        # Deduplicate by (simulation_id, run_id, policy) so rankings cannot be inflated
+        for existing in self.leaderboard_entries.values():
+            if (
+                existing["simulation_id"] == simulation_id
+                and existing["run_id"] == run_id
+                and existing["policy"] == policy
+            ):
+                return existing
+
+        entry_id = str(uuid.uuid4())
+        anon_tag = f"Student-{owner_id[:6].upper()}"
+        entry = {
+            "id": entry_id,
+            "owner_id": owner_id,
+            "simulation_id": simulation_id,
+            "run_id": run_id,
+            "benchmark_version": "v3.2",
+            "policy": policy,
+            "workload_type": workload_type,
+            "packet_count": packet_count,
+            "worker_count": worker_count,
+            "buffer_capacity": buffer_capacity,
+            "seed": seed,
+            "avg_wait": round(float(metrics.get("avg_wait", 0.0)), 2),
+            "avg_turnaround": round(float(metrics.get("avg_turnaround", 0.0)), 2),
+            "throughput": round(float(metrics.get("throughput", 0.0)), 4),
+            "drop_rate": round(float(metrics.get("drop_rate", 0.0)), 2),
+            "deadline_miss_rate": round(float(metrics.get("deadline_miss_rate", 0.0)), 2),
+            "jains_fairness": round(float(metrics.get("jains_fairness", 1.0)), 3),
+            "worker_utilization": round(float(metrics.get("worker_utilization", 0.0)), 1),
+            "combined_score": round(float(metrics.get("combined_score", 0.0)), 2),
+            "is_public": False,
+            "moderated_hidden": False,
+            "anonymous_label": anon_tag,
+            "created_at": utc_now_iso(),
+        }
+        self.leaderboard_entries[entry_id] = entry
+        if self.use_supabase and not is_guest and access_token:
+            await self._sb_request("POST", "leaderboard_entries", json_body=entry, access_token=access_token)
+        return entry
+
+    def list_leaderboard(
+        self,
+        caller_id: str,
+        caller_role: PlatformRole,
+        scope: str = "mine",
+        policy: Optional[str] = None,
+        workload_type: Optional[str] = None,
+        packet_count: Optional[int] = None,
+        worker_count: Optional[int] = None,
+        buffer_capacity: Optional[int] = None,
+        benchmark_version: Optional[str] = None,
+        sort_by: str = "combined_score",
+    ) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for e in self.leaderboard_entries.values():
+            if scope == "mine":
+                if e["owner_id"] != caller_id:
+                    continue
+            elif scope == "public":
+                if not e["is_public"] or e["moderated_hidden"]:
+                    continue
+            elif scope == "all":
+                if caller_role != "admin" and e["owner_id"] != caller_id and not (e["is_public"] and not e["moderated_hidden"]):
+                    continue
+
+            if policy and e["policy"] != policy:
+                continue
+            if workload_type and e["workload_type"] != workload_type:
+                continue
+            if packet_count is not None and e["packet_count"] != packet_count:
+                continue
+            if worker_count is not None and e["worker_count"] != worker_count:
+                continue
+            if buffer_capacity is not None and e["buffer_capacity"] != buffer_capacity:
+                continue
+            if benchmark_version and e["benchmark_version"] != benchmark_version:
+                continue
+
+            # Anonymize other users' public entries
+            safe = dict(e)
+            if e["owner_id"] != caller_id and caller_role != "admin":
+                safe["owner_id"] = "anonymized"
+                safe["is_owner"] = False
+            else:
+                safe["is_owner"] = (e["owner_id"] == caller_id)
+            rows.append(safe)
+
+        reverse = sort_by in ("throughput", "jains_fairness", "worker_utilization")
+        rows.sort(key=lambda r: r.get(sort_by, r["combined_score"]), reverse=reverse)
+        for idx, r in enumerate(rows, start=1):
+            r["rank"] = idx
+        return rows
+
+    async def set_leaderboard_visibility(self, entry_id: str, owner_id: str, is_public: bool, is_admin: bool = False) -> dict[str, Any]:
+        entry = self.leaderboard_entries.get(entry_id)
+        if not entry:
+            raise KeyError("Leaderboard entry not found")
+        if entry["owner_id"] != owner_id and not is_admin:
+            raise PermissionError("Only the owner may publish or unpublish this entry.")
+        entry["is_public"] = is_public
+        return entry
+
+    async def moderate_leaderboard_entry(self, entry_id: str, actor_id: str, hidden: bool, reason: str) -> dict[str, Any]:
+        entry = self.leaderboard_entries.get(entry_id)
+        if not entry:
+            raise KeyError("Leaderboard entry not found")
+        entry["moderated_hidden"] = hidden
+        await self.record_audit(
+            actor_id=actor_id,
+            action="LEADERBOARD_MODERATE",
+            target_type="leaderboard_entry",
+            target_id=entry_id,
+            reason=reason,
+            metadata={"moderated_hidden": hidden},
+        )
+        return entry

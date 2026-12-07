@@ -66,6 +66,8 @@ export function SimulatorWorkspace({
   const [autoRun, setAutoRun] = useState<AutoRunProgress | null>(null);
   const [downsideFilter, setDownsideFilter] = useState<"all" | "miss" | "drop">("all");
   const [presentationMode, setPresentationMode] = useState(false);
+  const [highlightedPacketId, setHighlightedPacketId] = useState<string | null>(null);
+  const [pdfDownloading, setPdfDownloading] = useState(false);
   const [busyCmd, setBusyCmd] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
@@ -252,6 +254,23 @@ export function SimulatorWorkspace({
           <span className="rounded-full bg-surface border border-warm-border px-2.5 py-1 text-[11px] font-semibold uppercase text-muted-ink">
             Verified Role: {role}
           </span>
+          <button
+            type="button"
+            disabled={pdfDownloading}
+            onClick={async () => {
+              setPdfDownloading(true);
+              try {
+                await queuexApi.downloadPdfReport(token, snapshot.simulation_id);
+              } catch (err) {
+                setErrorBanner(err instanceof Error ? err.message : "PDF export failed");
+              } finally {
+                setPdfDownloading(false);
+              }
+            }}
+            className="qx-btn-teal-soft py-1.5 px-3 text-xs"
+          >
+            {pdfDownloading ? "Generating PDF..." : "Download PDF Report"}
+          </button>
           <button
             type="button"
             onClick={() => setPresentationMode((v) => !v)}
@@ -732,8 +751,14 @@ export function SimulatorWorkspace({
                         key={`${seg.packet_id}-${seg.start_tick}-${i}`}
                         title={`${seg.packet_id} on ${seg.worker_id} (t=${seg.start_tick}→${seg.end_tick}, ${seg.policy})`}
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                        className={`absolute top-0.5 bottom-0.5 rounded px-1 flex items-center justify-center text-[10px] font-mono font-semibold text-white truncate ${
-                          seg.is_emergency ? "bg-status-critical" : "bg-teal"
+                        className={`absolute top-0.5 bottom-0.5 rounded px-1 flex items-center justify-center text-[10px] font-mono font-semibold text-white truncate transition ${
+                          highlightedPacketId && seg.packet_id === highlightedPacketId
+                            ? "bg-amberwarm-burnt ring-2 ring-charcoal z-10"
+                            : seg.is_emergency
+                            ? "bg-status-critical"
+                            : "bg-teal"
+                        } ${
+                          highlightedPacketId && seg.packet_id !== highlightedPacketId ? "opacity-35" : ""
                         }`}
                       >
                         {seg.packet_id}
@@ -889,6 +914,7 @@ export function SimulatorWorkspace({
         role={role}
         isGuestDemo={isGuestDemo}
         onSnapshotUpdate={setSnapshot}
+        onHighlightPacket={setHighlightedPacketId}
       />
 
       {/* PRESENTATION MODE NARRATION BAR */}

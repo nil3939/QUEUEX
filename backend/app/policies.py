@@ -157,3 +157,138 @@ def sort_queue_for_display(queue: list[Packet], policy: PolicyType, now: int) ->
             ),
         )
     return list(queue)
+
+
+def build_decision_explanation(
+    queue_before_pick: list[Packet],
+    policy: PolicyType,
+    now: int,
+    selected: Packet,
+    worker_id: str,
+    reason: str,
+    asps_v3_weights: Optional[dict[str, float]] = None,
+) -> dict:
+    """Build a factual, structured scheduler decision explanation from actual backend state.
+    Never invents scores or component values."""
+    ranked = sort_queue_for_display(queue_before_pick, policy, now)
+    candidates = []
+    for idx, pkt in enumerate(ranked[:12], start=1):
+        entry: dict = {
+            "rank": idx,
+            "packet_id": pkt.id,
+            "selected": pkt.id == selected.id,
+            "priority": pkt.priority,
+            "arrival": pkt.arrival,
+            "burst": pkt.burst,
+            "remaining": pkt.remaining,
+            "deadline": pkt.deadline,
+            "waited_ticks": max(0, now - pkt.arrival),
+            "is_emergency": pkt.is_emergency,
+            "type": pkt.type,
+        }
+        if policy == "ASPS":
+            score, bd = compute_asps_score(pkt, now)
+            entry["score"] = score
+            entry["components"] = {
+                "P": bd["P"],
+                "U": bd["U"],
+                "A": bd["A"],
+                "B": bd["B"],
+                "wP": 0.10,
+                "wU": 0.30,
+                "wA": 0.10,
+                "wB": 0.50,
+                "weighted_P": round(0.10 * bd["P"], 2),
+                "weighted_U": round(0.30 * bd["U"], 2),
+                "weighted_A": round(0.10 * bd["A"], 2),
+                "weighted_B": round(0.50 * bd["B"], 2),
+            }
+        elif policy == "ASPS_V3" and pkt.asps_breakdown:
+            bd = pkt.asps_breakdown
+            w = asps_v3_weights or {
+                "P": bd.get("wP", 0.12),
+                "U": bd.get("wU", 0.36),
+                "A": bd.get("wA", 0.18),
+                "B": bd.get("wB", 0.34),
+            }
+            entry["score"] = pkt.asps_score
+            entry["components"] = {
+                "P": bd.get("P", 0.0),
+                "U": bd.get("U", 0.0),
+                "A": bd.get("A", 0.0),
+                "B": bd.get("B", 0.0),
+                "wP": w["P"],
+                "wU": w["U"],
+                "wA": w["A"],
+                "wB": w["B"],
+                "weighted_P": round(w["P"] * bd.get("P", 0.0), 2),
+                "weighted_U": round(w["U"] * bd.get("U", 0.0), 2),
+                "weighted_A": round(w["A"] * bd.get("A", 0.0), 2),
+                "weighted_B": round(w["B"] * bd.get("B", 0.0), 2),
+                "feasible": bd.get("feasible", 1.0),
+                "starvation_guard": bd.get("starvation_guard", 0.0),
+            }
+        candidates.append(entry)
+
+    # Determine runner-up and tie-break explanation
+    tie_break_applied = False
+    tie_break_explanation = "No tie-break required."
+    why_above_others = reason
+    others = [c for c in candidates if not c["selected"]]
+    runner_up = others[0] if others else None
+    sel_entry = next((c for c in candidates if c["selected"]), None)
+
+    if runner_up and sel_entry:
+        if policy == "ASPS":
+            s1 = sel_entry.get("score") or 0.0
+            s2 = runner_up.get("score") or 0.0
+            diff = abs(s1 - s2)
+            if diff <= 2.0:
+                tie_break_applied = True
+                tie_break_explanation = (
+                    f"Top-two ASPS v2 scores differed by {diff:.2f} (<= 2.0 pt threshold): "
+                    f"smaller burst selected ({selected.id} burst={selected.burst} vs {runner_up['packet_id']} burst={runner_up['burst']})."
+                )
+            why_above_others = (
+                f"{selected.id} ranked #1 (score {s1:.2f}) ahead of {runner_up['packet_id']} (score {s2:.2f}); "
+                + (tie_break_explanation if tie_break_applied else f"margin +{s1 - s2:.2f} pts.")
+            )
+        elif policy == "ASPS_V3":
+            s1 = sel_entry.get("score") or 0.0
+            s2 = runner_up.get("score") or 0.0
+            diff = abs(s1 - s2)
+            if diff <= 1.5:
+                tie_break_applied = True
+                tie_break_explanation = (
+                    f"Top-two ASPS v3 scores differed by {diff:.2f} (<= 1.5 pt): "
+                    f"feasible shorter remaining burst preferred ({selected.id} rem={selected.remaining} vs {runner_up['packet_id']} rem={runner_up['remaining']})."
+                )
+            why_above_others = f"{selected.id} ranked #1 (ASPS v3 {s1:.2f}) over {runner_up['packet_id']} ({s2:.2f})."
+        elif policy == "FCFS":
+            why_above_others = f"FCFS selected queue head {selected.id} (arrival t={selected.arrival}) ahead of {runner_up['packet_id']} (arrival t={runner_up['arrival']})."
+        elif policy == "SJF":
+            if selected.burst == runner_up["burst"]:
+                tie_break_applied = True
+                tie_break_explanation = f"Equal burst ({selected.burst}); earliest arrival won (t={selected.arrival} vs t={runner_up['arrival']})."
+            why_above_others = f"SJF selected shortest burst {selected.id} (burst={selected.burst}) ahead of {runner_up['packet_id']} (burst={runner_up['burst']})."
+        elif policy == "RR":
+            why_above_others = f"Round Robin selected queue head {selected.id} (quantum=4, remaining={selected.remaining}) ahead of {runner_up['packet_id']}."
+        elif policy == "PRIORITY":
+            if selected.priority == runner_up["priority"]:
+                tie_break_applied = True
+                tie_break_explanation = f"Equal priority (P{selected.priority}); earliest arrival won (t={selected.arrival} vs t={runner_up['arrival']})."
+            why_above_others = f"PRIORITY selected highest priority {selected.id} (P{selected.priority}) ahead of {runner_up['packet_id']} (P{runner_up['priority']})."
+
+    return {
+        "tick": now,
+        "worker_id": worker_id,
+        "policy": policy,
+        "selected_packet_id": selected.id,
+        "final_score": sel_entry.get("score") if sel_entry else None,
+        "reason": reason,
+        "tie_break_applied": tie_break_applied,
+        "tie_break_explanation": tie_break_explanation,
+        "why_above_others": why_above_others,
+        "selected_components": sel_entry.get("components") if sel_entry else None,
+        "candidates": candidates,
+    }

@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { href: "/how-it-works", label: "How It Works" },
   { href: "/algorithms", label: "Algorithms" },
   { href: "/os-concepts", label: "OS Concepts" },
+  { href: "/experiments", label: "Experiments" },
   { href: "/documentation", label: "Docs" },
   { href: "/demo", label: "Demo" },
 ];

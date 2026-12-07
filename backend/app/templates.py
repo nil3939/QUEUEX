@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from .models import SimConfig
+
+TEMPLATE_VERSION = "1.0.0"
+
+EXPERIMENT_TEMPLATES: list[dict[str, Any]] = [
+    {
+        "id": "tpl-01-fcfs-convoy",
+        "code": "01",
+        "version": TEMPLATE_VERSION,
+        "name": "FCFS Convoy Effect",
+        "os_concept": "FCFS Scheduling",
+        "difficulty": "Beginner",
+        "learning_objective": "Demonstrate how a long early packet increases the waiting time of shorter packets queued behind it under strict FIFO order.",
+        "expected_observation": "Hypothesis: Short packets arriving behind long-burst packets wait in arrival order, raising average waiting time and deadline misses compared to SJF or ASPS.",
+        "instructions": "Start FCFS and inspect the Gantt timeline and Decision Inspector to see arrival-order selection. Then switch policy to SJF on the same seed without changing workload to compare.",
+        "recommended_tab": "inspector",
+        "config": SimConfig(users=12, bandwidth_mbps=50, workers=1, workload_size=40, seed=101, policy="FCFS", mode="replay", speed="2x", preset="long_burst").model_dump(),
+    },
+    {
+        "id": "tpl-02-sjf-starvation",
+        "code": "02",
+        "version": TEMPLATE_VERSION,
+        "name": "SJF Starvation Risk",
+        "os_concept": "Shortest Job First",
+        "difficulty": "Beginner",
+        "learning_objective": "Demonstrate how continuous short-burst arrivals repeatedly overtake long-burst packets under non-preemptive SJF.",
+        "expected_observation": "Hypothesis: Average waiting time stays low, but long-burst packets (burst 4–5) experience high P95/maximum wait and starvation alerts.",
+        "instructions": "Run SJF and open Packet Trace Explorer to filter by long waiting packets. Inspect why SJF consistently picked shorter bursts in the Decision Inspector.",
+        "recommended_tab": "trace",
+        "config": SimConfig(users=16, bandwidth_mbps=50, workers=2, workload_size=50, seed=102, policy="SJF", mode="replay", speed="2x", preset="long_burst").model_dump(),
+    },
+    {
+        "id": "tpl-03-rr-fairness",
+        "code": "03",
+        "version": TEMPLATE_VERSION,
+        "name": "Round Robin Fairness",
+        "os_concept": "Time Quantum",
+        "difficulty": "Beginner",
+        "learning_objective": "Observe worker rotation, QUANTUM (q=4) requeue events, and bounded response time under Round Robin.",
+        "expected_observation": "Hypothesis: Packets with burst=5 requeue at the queue tail after 4 ticks, creating multi-segment Gantt bars and high Jain's Fairness Index with potential deadline trade-offs.",
+        "instructions": "Start RR, watch QUANTUM events in Packet Trace Explorer, and inspect multi-segment execution blocks on the Gantt chart.",
+        "recommended_tab": "trace",
+        "config": SimConfig(users=12, bandwidth_mbps=50, workers=2, workload_size=40, seed=103, policy="RR", mode="replay", speed="2x", preset="long_burst").model_dump(),
+    },
+    {
+        "id": "tpl-04-priority-starvation",
+        "code": "04",
+        "version": TEMPLATE_VERSION,
+        "name": "Strict Priority Starvation",
+        "os_concept": "Priority Scheduling",
+        "difficulty": "Intermediate",
+        "learning_objective": "Demonstrate how non-aging Priority scheduling indefinitely delays low-priority packets behind a continuous priority-5 stream.",
+        "expected_observation": "Hypothesis: Early priority-1 packets wait >25 ticks, turning the Fairness Meter red while priority-5 packets finish immediately.",
+        "instructions": "Run PRIORITY on the deterministic starvation workload and watch the Fairness Meter. Keep the exact same seed for Template 05 to compare ASPS aging rescue.",
+        "recommended_tab": "inspector",
+        "config": SimConfig(users=15, bandwidth_mbps=50, workers=2, workload_size=40, seed=42, policy="PRIORITY", mode="replay", speed="2x", preset="starvation").model_dump(),
+    },
+    {
+        "id": "tpl-05-asps-aging",
+        "code": "05",
+        "version": TEMPLATE_VERSION,
+        "name": "ASPS Aging Rescue",
+        "os_concept": "Adaptive Scheduling",
+        "difficulty": "Intermediate",
+        "learning_objective": "Observe how ASPS v2 (0.10P + 0.30U + 0.10A + 0.50B) combines aging and urgency to rescue delayed low-priority packets on the same starvation workload.",
+        "expected_observation": "Hypothesis: As waited ticks accumulate, Aging (A) and Urgency (U) lift delayed priority-1 packets above newly arriving priority-5 packets.",
+        "instructions": "Run ASPS v2 on seed 42, open 'Why Was This Packet Selected?' to inspect exact P/U/A/B weighted contributions, then compare with ASPS v3.",
+        "recommended_tab": "inspector",
+        "config": SimConfig(users=15, bandwidth_mbps=50, workers=2, workload_size=40, seed=42, policy="ASPS", mode="replay", speed="2x", preset="starvation").model_dump(),
+    },
+    {
+        "id": "tpl-06-emergency-buffer",
+        "code": "06",
+        "version": TEMPLATE_VERSION,
+        "name": "Emergency Reserved Buffer",
+        "os_concept": "Bounded Buffer",
+        "difficulty": "Intermediate",
+        "learning_objective": "Observe automatic emergency detection (hospital/fire/police with slack <= 5), locked EMG buffer slots, Reserved Worker RW1, and 60-tick lane expiry.",
+        "expected_observation": "Hypothesis: Eligible emergency packets automatically activate the lane, claim locked EMG slots, and execute on RW1 without being dropped.",
+        "instructions": "Run the Emergency Drill workload, watch EMG slots S1–S2 and Reserved Worker RW1 activate, and inspect the Emergency Lane tab countdown.",
+        "recommended_tab": "emergency",
+        "config": SimConfig(users=12, bandwidth_mbps=50, workers=2, workload_size=40, seed=106, policy="ASPS", mode="replay", speed="2x", preset="emergency_drill").model_dump(),
+    },
+    {
+        "id": "tpl-07-producer-consumer",
+        "code": "07",
+        "version": TEMPLATE_VERSION,
+        "name": "Producer-Consumer Synchronization",
+        "os_concept": "Mutex and Semaphores",
+        "difficulty": "Intermediate",
+        "learning_objective": "Demonstrate bounded-buffer producers, threading.Lock mutual exclusion, semaphore slot accounting, and immediate drop when normal slots saturate.",
+        "expected_observation": "Hypothesis: At 25 Mbps (4 normal + 1 EMG slot) under 25 producers, buffer saturation produces immediate DROP events while admitted packets serialize cleanly across workers.",
+        "instructions": "Start the simulation, watch slot occupancy hit 100%, and inspect immediate DROP reasons in Packet Trace Explorer.",
+        "recommended_tab": "trace",
+        "config": SimConfig(users=25, bandwidth_mbps=25, workers=2, workload_size=50, seed=107, policy="ASPS", mode="replay", speed="2x", preset="heavy_flood").model_dump(),
+    },
+    {
+        "id": "tpl-08-banker-deadlock",
+        "code": "08",
+        "version": TEMPLATE_VERSION,
+        "name": "Banker's Safe and Unsafe States",
+        "os_concept": "Deadlock Avoidance",
+        "difficulty": "Advanced",
+        "learning_objective": "Inspect live Allocation, Max, Need, and Safe Sequence tables computed by Banker's Algorithm over virtual worker_slot and buffer_slot resources.",
+        "expected_observation": "Hypothesis: Every worker resource grant passes Banker's safety check and maintains a valid safe execution sequence across all workers.",
+        "instructions": "Start the simulation and open the Banker & Deadlock tab to observe live Available/Need vectors and the step-by-step safe sequence.",
+        "recommended_tab": "banker",
+        "config": SimConfig(users=18, bandwidth_mbps=25, workers=3, workload_size=45, seed=108, policy="ASPS", mode="replay", speed="2x", preset="mixed").model_dump(),
+    },
+    {
+        "id": "tpl-09-page-replacement",
+        "code": "09",
+        "version": TEMPLATE_VERSION,
+        "name": "Page Replacement Comparison",
+        "os_concept": "Virtual Memory",
+        "difficulty": "Intermediate",
+        "learning_objective": "Compare FIFO, LRU, Clock (Second Chance with reference bits), and Optimal page replacement on the admitted packet reference trace.",
+        "expected_observation": "Hypothesis: Optimal achieves the fewest or equal page faults compared to FIFO, LRU, and Clock for the same frame capacity.",
+        "instructions": "Run the simulation to build the admitted packet trace, then open the Memory & Pager tab and test 2, 3, and 4 frames.",
+        "recommended_tab": "pager",
+        "config": SimConfig(users=12, bandwidth_mbps=50, workers=2, workload_size=40, seed=109, policy="FCFS", mode="replay", speed="4x", preset="normal").model_dump(),
+    },
+    {
+        "id": "tpl-10-disk-scheduling",
+        "code": "10",
+        "version": TEMPLATE_VERSION,
+        "name": "Disk Scheduling Comparison",
+        "os_concept": "Disk Scheduling",
+        "difficulty": "Beginner",
+        "learning_objective": "Compare FCFS, SSTF, SCAN, and C-SCAN head movement across virtual disk tracks 0–199.",
+        "expected_observation": "Hypothesis: SSTF and SCAN significantly reduce total head movement compared to FCFS on scattered cylinder queues.",
+        "instructions": "Open the Disk Lab tab, test both 'Right (↑ 199)' and 'Left (↓ 0)' directions, and compare total head movement across all four algorithms.",
+        "recommended_tab": "disk",
+        "config": SimConfig(users=10, bandwidth_mbps=50, workers=2, workload_size=40, seed=110, policy="FCFS", mode="replay", speed="2x", preset="normal").model_dump(),
+    },
+    {
+        "id": "tpl-11-miss-vs-drop",
+        "code": "11",
+        "version": TEMPLATE_VERSION,
+        "name": "Deadline Miss vs Buffer Drop",
+        "os_concept": "Packet Failure Analysis",
+        "difficulty": "Intermediate",
+        "learning_objective": "Distinguish admission-time buffer overflow drops from execution-time deadline misses under tight deadlines and constrained bandwidth.",
+        "expected_observation": "Hypothesis: Drops are driven primarily by buffer slot capacity, whereas deadline misses respond strongly to scheduling policy (e.g., ASPS v3 vs FCFS).",
+        "instructions": "Run the deadline-stress workload, inspect the Miss vs Drop chart and Downside Events filters ('Miss only' vs 'Drop only'), then run Algorithm Recommendation.",
+        "recommended_tab": "recommend",
+        "config": SimConfig(users=16, bandwidth_mbps=25, workers=2, workload_size=50, seed=111, policy="ASPS", mode="replay", speed="2x", preset="deadline_stress").model_dump(),
+    },
+    {
+        "id": "tpl-12-multi-worker",
+        "code": "12",
+        "version": TEMPLATE_VERSION,
+        "name": "Multi-Worker Throughput",
+        "os_concept": "Process/Worker Management",
+        "difficulty": "Advanced",
+        "learning_objective": "Compare 1, 2, 3, and 4 normal workers (plus 1 Reserved Worker) on identical seeded workloads to observe throughput scaling and utilization.",
+        "expected_observation": "Hypothesis: Increasing workers reduces waiting time and deadline misses up to arrival-rate saturation, visible on the Gantt lanes and worker utilization metrics.",
+        "instructions": "Run with 4 workers first, click Add Result, then lower Workers to 2 and 1 on the same seed (112) to measure throughput and wait differences.",
+        "recommended_tab": "asps_v3",
+        "config": SimConfig(users=18, bandwidth_mbps=100, workers=4, workload_size=50, seed=112, policy="ASPS_V3", mode="replay", speed="2x", preset="mixed").model_dump(),
+    },
+]
+
+
+def list_templates() -> list[dict[str, Any]]:
+    return copy.deepcopy(EXPERIMENT_TEMPLATES)
+
+
+def get_template_by_id(template_id: str) -> dict[str, Any] | None:
+    for tpl in EXPERIMENT_TEMPLATES:
+        if tpl["id"] == template_id:
+            return copy.deepcopy(tpl)
+    return None

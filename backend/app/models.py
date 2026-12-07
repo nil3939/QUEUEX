@@ -245,6 +245,7 @@ class SimulationSnapshot(BaseModel):
     narration: str = ""
     admitted_trace_count: int = 0
     asps_v3_telemetry: dict[str, Any] = Field(default_factory=dict)
+    recent_decisions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class AutoRunProgress(BaseModel):
@@ -355,3 +356,32 @@ class BenchmarkRequest(BaseModel):
         if v not in ALLOWED_WORKLOADS:
             raise ValueError(f"workload_size must be one of {sorted(ALLOWED_WORKLOADS)}")
         return v
+
+
+class RecommendationRequest(BaseModel):
+    objective: Literal[
+        "minimize_wait",
+        "minimize_turnaround",
+        "maximize_throughput",
+        "minimize_misses",
+        "minimize_drops",
+        "improve_fairness",
+        "balanced",
+    ] = "balanced"
+    config: Optional[SimConfig] = None
+    simulation_id: Optional[str] = None
+    include_asps_v3: bool = True
+
+
+class LaunchTemplateRequest(BaseModel):
+    shared_lab_session_id: Optional[str] = None
+    custom_title: Optional[str] = Field(default=None, max_length=120)
+
+
+class LeaderboardPublishRequest(BaseModel):
+    is_public: bool
+
+
+class LeaderboardModerateRequest(BaseModel):
+    moderated_hidden: bool
+    reason: str = Field(min_length=3, max_length=240)

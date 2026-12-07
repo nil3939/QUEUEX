@@ -213,6 +213,147 @@ export interface SimulationSnapshot {
   narration: string;
   admitted_trace_count: number;
   asps_v3_telemetry?: AspsV3Telemetry;
+  recent_decisions?: SchedulerDecision[];
+}
+
+export interface SchedulerCandidate {
+  rank: number;
+  packet_id: string;
+  selected: boolean;
+  priority: number;
+  arrival: number;
+  burst: number;
+  remaining: number;
+  deadline: number;
+  waited_ticks: number;
+  is_emergency: boolean;
+  type: string;
+  score?: number | null;
+  components?: {
+    P: number;
+    U: number;
+    A: number;
+    B: number;
+    wP: number;
+    wU: number;
+    wA: number;
+    wB: number;
+    weighted_P: number;
+    weighted_U: number;
+    weighted_A: number;
+    weighted_B: number;
+    feasible?: number;
+    starvation_guard?: number;
+  } | null;
+}
+
+export interface SchedulerDecision {
+  decision_id?: number;
+  tick: number;
+  worker_id: string;
+  policy: PolicyType;
+  selected_packet_id: string;
+  final_score?: number | null;
+  reason: string;
+  tie_break_applied: boolean;
+  tie_break_explanation: string;
+  why_above_others: string;
+  selected_components?: SchedulerCandidate["components"];
+  candidates: SchedulerCandidate[];
+}
+
+export interface PacketTraceItem {
+  packet_id: string;
+  type: string;
+  owner: string;
+  priority: number;
+  arrival: number;
+  burst: number;
+  remaining: number;
+  deadline: number;
+  size_kb: number;
+  is_emergency: boolean;
+  start: number | null;
+  finish: number | null;
+  waiting_time: number | null;
+  turnaround_time: number | null;
+  worker_history: string[];
+  buffer_admitted: boolean;
+  requeue_count: number;
+  status: PacketStatus;
+  drop_or_miss_reason?: string | null;
+  decisions: SchedulerDecision[];
+  gantt_segments: GanttSegment[];
+  timeline: Array<{
+    stage: string;
+    tick: number;
+    seq: number;
+    kind: string;
+    worker_id?: string | null;
+    message: string;
+  }>;
+}
+
+export interface RecommendationResult {
+  objective: string;
+  objective_label: string;
+  seed: number;
+  recommended_policy: PolicyType | null;
+  winner_metrics?: Record<string, number | string>;
+  why_recommended: string;
+  alternatives: Array<Record<string, number | string>>;
+  tradeoffs: string[];
+  excluded: Array<{ policy: string; reason: string }>;
+  comparison: Array<{
+    policy: PolicyType;
+    avg_wait: number;
+    avg_turnaround: number;
+    throughput: number;
+    deadline_miss_rate: number;
+    drop_rate: number;
+    starved_count: number;
+    jains_fairness: number;
+    worker_utilization: number;
+    combined_score: number;
+  }>;
+}
+
+export interface ExperimentTemplate {
+  id: string;
+  code: string;
+  version: string;
+  name: string;
+  os_concept: string;
+  difficulty: "Beginner" | "Intermediate" | "Advanced";
+  learning_objective: string;
+  expected_observation: string;
+  instructions: string;
+  recommended_tab: string;
+  config: SimConfig;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  rank: number;
+  policy: PolicyType;
+  workload_type: string;
+  packet_count: number;
+  worker_count: number;
+  buffer_capacity: number;
+  seed: number;
+  benchmark_version: string;
+  avg_wait: number;
+  avg_turnaround: number;
+  throughput: number;
+  drop_rate: number;
+  deadline_miss_rate: number;
+  jains_fairness: number;
+  worker_utilization: number;
+  combined_score: number;
+  is_public: boolean;
+  is_owner?: boolean;
+  anonymous_label: string;
+  created_at: string;
 }
 
 export interface AspsV3Telemetry {

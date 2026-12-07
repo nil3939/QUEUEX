@@ -32,6 +32,8 @@ export function AppShell({ role, fullName, children }: AppShellProps) {
       icon: Layers,
     },
     { href: "/app", label: "Simulator", icon: Activity },
+    { href: "/experiments", label: "Experiments", icon: Layers },
+    { href: "/benchmarks", label: "Benchmarks", icon: Activity },
     { href: "/history", label: "History", icon: History },
     ...(role === "operator" || role === "admin"
       ? [{ href: "/operator/sessions", label: "Lab Sessions", icon: Users }]

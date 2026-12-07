@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { ShieldAlert, Lock, Cpu, HardDrive, FileText, Download, AlertTriangle, Sparkles } from "lucide-react";
+import { ShieldAlert, Lock, Cpu, HardDrive, FileText, Download, AlertTriangle, Sparkles, HelpCircle, Search, Compass, FileDown } from "lucide-react";
 import { QUEUEX_API_URL, queuexApi } from "@/lib/api/queuex";
 import type { DiskDirection, PlatformRole, SimulationEvent, SimulationSnapshot } from "@/types/queuex";
 import { AspsV3Panel } from "./AspsV3Panel";
+import { DecisionInspectorPanel } from "./DecisionInspectorPanel";
+import { PacketTraceExplorer } from "./PacketTraceExplorer";
+import { RecommendationPanel } from "./RecommendationPanel";
 
-type TabKey = "asps_v3" | "emergency" | "banker" | "pager" | "disk" | "protection" | "audit";
+type TabKey = "inspector" | "trace" | "recommend" | "asps_v3" | "emergency" | "banker" | "pager" | "disk" | "protection" | "audit";
 
 export function AdvancedOsTabs({
   snapshot,
@@ -14,14 +17,17 @@ export function AdvancedOsTabs({
   role,
   isGuestDemo,
   onSnapshotUpdate,
+  onHighlightPacket,
 }: {
   snapshot: SimulationSnapshot;
   token: string;
   role: PlatformRole;
   isGuestDemo?: boolean;
   onSnapshotUpdate: (s: SimulationSnapshot) => void;
+  onHighlightPacket?: (packetId: string | null) => void;
 }) {
-  const [tab, setTab] = useState<TabKey>("asps_v3");
+  const [tab, setTab] = useState<TabKey>("inspector");
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [emgToken, setEmgToken] = useState("");
   const [emgMsg, setEmgMsg] = useState<string | null>(null);
 
@@ -117,13 +123,16 @@ export function AdvancedOsTabs({
   }
 
   const tabs: { key: TabKey; label: string; icon: typeof ShieldAlert }[] = [
+    { key: "inspector", label: "Why Selected?", icon: HelpCircle },
+    { key: "trace", label: "Packet Trace", icon: Search },
+    { key: "recommend", label: "Recommender", icon: Compass },
     { key: "asps_v3", label: "ASPS v3 & Benchmarks", icon: Sparkles },
     { key: "emergency", label: "Emergency Lane", icon: ShieldAlert },
     { key: "banker", label: "Banker & Deadlock", icon: AlertTriangle },
     { key: "pager", label: "Memory & Pager", icon: Cpu },
     { key: "disk", label: "Disk Lab", icon: HardDrive },
     { key: "protection", label: "Protection Matrix", icon: Lock },
-    { key: "audit", label: "Audit & Export", icon: FileText },
+    { key: "audit", label: "Audit & Reports", icon: FileText },
   ];
 
   return (
@@ -156,6 +165,15 @@ export function AdvancedOsTabs({
       </div>
 
       <div className="p-5">
+        {tab === "inspector" && <DecisionInspectorPanel snapshot={snapshot} token={token} />}
+        {tab === "trace" && (
+          <PacketTraceExplorer
+            snapshot={snapshot}
+            token={token}
+            onHighlightPacket={onHighlightPacket}
+          />
+        )}
+        {tab === "recommend" && <RecommendationPanel snapshot={snapshot} token={token} />}
         {/* 0. ASPS V3 & BENCHMARKS */}
         {tab === "asps_v3" && <AspsV3Panel snapshot={snapshot} token={token} />}
 
@@ -482,9 +500,25 @@ export function AdvancedOsTabs({
               <p className="text-xs text-muted-ink">
                 Sequenced simulation event journal (sessions = directories, events = records, CSV = export).
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={() => void loadAudit()} className="qx-btn-secondary py-1 px-3 text-xs">
                   Refresh
+                </button>
+                <button
+                  type="button"
+                  disabled={pdfBusy}
+                  onClick={async () => {
+                    setPdfBusy(true);
+                    try {
+                      await queuexApi.downloadPdfReport(token, snapshot.simulation_id);
+                    } finally {
+                      setPdfBusy(false);
+                    }
+                  }}
+                  className="qx-btn-primary py-1 px-3 text-xs"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  {pdfBusy ? "Generating PDF..." : "Download PDF Report"}
                 </button>
                 {!isGuestDemo && (
                   <a

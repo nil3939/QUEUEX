@@ -3,10 +3,15 @@ import type {
   AutoRunProgress,
   BenchmarkSuiteResult,
   DiskDirection,
+  ExperimentTemplate,
+  LeaderboardEntry,
+  PacketTraceItem,
   PolicyType,
   PresetType,
+  RecommendationResult,
   RunMode,
   RunResultSummary,
+  SchedulerDecision,
   SimConfig,
   SimulationEvent,
   SimulationSnapshot,
@@ -204,6 +209,97 @@ export const queuexApi = {
       method: "POST",
       token,
       body,
+    }),
+
+  getDecisions: (token: string, simulationId: string, packetId?: string) =>
+    apiRequest<{ items: SchedulerDecision[] }>(
+      `/api/simulations/${simulationId}/decisions${packetId ? `?packet_id=${encodeURIComponent(packetId)}` : ""}`,
+      { token }
+    ),
+
+  getTraces: (
+    token: string,
+    simulationId: string,
+    params: Record<string, string | number | boolean | undefined> = {}
+  ) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "" && v !== false) {
+        qs.set(k, String(v));
+      }
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return apiRequest<{ total: number; items: PacketTraceItem[] }>(
+      `/api/simulations/${simulationId}/traces${suffix}`,
+      { token }
+    );
+  },
+
+  downloadPdfReport: async (token: string, simulationId: string) => {
+    const resp = await fetch(`${QUEUEX_API_URL}/api/simulations/${simulationId}/report.pdf`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resp.ok) {
+      throw new ApiError("Could not generate PDF report.", resp.status);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `queuex-report-${simulationId.slice(0, 8)}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  runRecommendation: (
+    token: string,
+    body: { objective: string; simulation_id?: string; config?: SimConfig; include_asps_v3?: boolean }
+  ) =>
+    apiRequest<RecommendationResult>("/api/recommendations/run", {
+      method: "POST",
+      token,
+      body,
+    }),
+
+  listTemplates: () => apiRequest<{ total: number; items: ExperimentTemplate[] }>("/api/templates"),
+
+  launchTemplate: (
+    token: string,
+    templateId: string,
+    body: { shared_lab_session_id?: string; custom_title?: string } = {}
+  ) =>
+    apiRequest<{
+      template: ExperimentTemplate;
+      simulation_id: string;
+      run_id: string;
+      snapshot: SimulationSnapshot;
+    }>(`/api/templates/${templateId}/launch`, {
+      method: "POST",
+      token,
+      body,
+    }),
+
+  listLeaderboard: (
+    token: string,
+    params: Record<string, string | number | undefined> = {}
+  ) => {
+    const qs = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== "") qs.set(k, String(v));
+    }
+    return apiRequest<{ scope: string; sample_size: number; items: LeaderboardEntry[] }>(
+      `/api/leaderboard${qs.toString() ? `?${qs.toString()}` : ""}`,
+      { token }
+    );
+  },
+
+  setLeaderboardVisibility: (token: string, entryId: string, isPublic: boolean) =>
+    apiRequest<{ entry: LeaderboardEntry }>(`/api/leaderboard/${entryId}/visibility`, {
+      method: "POST",
+      token,
+      body: { is_public: isPublic },
     }),
 
   getProtection: (token: string) =>
