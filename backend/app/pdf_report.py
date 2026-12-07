@@ -41,7 +41,7 @@ def _draw_page_chrome(canvas, doc) -> None:
     canvas.line(18 * mm, 14 * mm, w - 18 * mm, 14 * mm)
     canvas.setFont("Helvetica", 8)
     canvas.setFillColor(MUTED)
-    canvas.drawString(18 * mm, 9 * mm, "QueueX V3 — CSE 3632 Operating Systems Lab · Simulation Report")
+    canvas.drawString(18 * mm, 9 * mm, "QueueX V3 — Dept. of CSE, International Islamic University Chittagong · Simulation Report")
     canvas.drawRightString(w - 18 * mm, 9 * mm, f"Page {doc.page}")
     canvas.restoreState()
 
@@ -133,7 +133,8 @@ def generate_simulation_pdf_report(engine: SimulationEngine, title: str = "Queue
         [
             ["Report ID", report_id],
             ["Generated Date", generated_at],
-            ["Academic Context", "CSE 3632 — Operating Systems Lab (Group AU-26 BM 04)"],
+            ["Developed By", "Rudra Arindom Niloy, Ifthekar Uddin Jewel, Raihan Mostafa Ohi"],
+            ["Institution", "Department of Computer Science and Engineering, International Islamic University Chittagong"],
             ["Simulation ID", engine.simulation_id],
             ["Active Policy / Mode", f"{snap.config.policy} · {snap.config.mode} (Seed {snap.config.seed})"],
         ],

@@ -244,7 +244,7 @@ export function SimulatorWorkspace({
               </span>
             </div>
             <p className="text-[11px] text-subtle-ink">
-              CSE 3632 · Group AU-26 BM 04 · Tick <span className="font-mono font-semibold text-charcoal tabular-nums">{snapshot.tick}</span> · Status:{" "}
+              Dept. of CSE, IIUC · Tick <span className="font-mono font-semibold text-charcoal tabular-nums">{snapshot.tick}</span> · Status:{" "}
               <span className="uppercase font-semibold text-teal">{snapshot.status}</span>
             </p>
           </div>

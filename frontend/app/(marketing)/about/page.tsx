@@ -13,9 +13,9 @@ export default function AboutPage() {
           Academic Motivation &amp; Simulation Scope
         </h1>
         <p className="text-muted-ink leading-relaxed">
-          QueueX was created for CSE 3632 (Operating Systems Lab, Group AU-26 BM 04 — Raihan,
-          Rudra, Jewel) to make abstract Operating Systems mechanisms concrete, observable, and
-          reproducible.
+          QueueX was developed by Rudra Arindom Niloy, Ifthekar Uddin Jewel, and Raihan Mostafa Ohi
+          (Department of Computer Science and Engineering, International Islamic University Chittagong)
+          to make abstract Operating Systems mechanisms concrete, observable, and reproducible.
         </p>
       </header>
 

@@ -9,8 +9,11 @@ export function PublicFooter() {
           <div className="md:col-span-2 space-y-3">
             <BrandMark />
             <p className="text-sm text-muted-ink max-w-md leading-relaxed">
-              Operating Systems Learning &amp; Simulation Platform developed for CSE 3632 —
-              Operating Systems Lab (Group AU-26 BM 04: Raihan, Rudra, Jewel).
+              Developed by <strong className="text-charcoal font-medium">Rudra Arindom Niloy</strong>,{" "}
+              <strong className="text-charcoal font-medium">Ifthekar Uddin Jewel</strong>, and{" "}
+              <strong className="text-charcoal font-medium">Raihan Mostafa Ohi</strong>.
+              <br />
+              Department of Computer Science and Engineering, International Islamic University Chittagong.
             </p>
             <p className="text-xs text-subtle-ink bg-surface border border-warm-border rounded-lg px-3 py-2 inline-block">
               Simulation only — packet traffic, bandwidth, workers, buffer, memory frames and disk

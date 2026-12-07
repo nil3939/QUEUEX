@@ -82,7 +82,7 @@ export default function HomePage() {
         <div className="max-w-3xl space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-teal-border bg-teal-soft px-3 py-1 text-xs font-semibold text-teal">
             <Lock className="h-3.5 w-3.5" />
-            Operating Systems Learning &amp; Simulation Platform · CSE 3632
+            Operating Systems Learning &amp; Simulation Platform · Dept. of CSE, IIUC
           </div>
           <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-charcoal leading-tight">
             Adaptive Packet Scheduling &amp; Starvation Prevention Simulator
@@ -196,11 +196,11 @@ export default function HomePage() {
       <section className="qx-card p-6 sm:p-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-lg font-bold text-charcoal">
-            Academic Project · CSE 3632 — Operating Systems Lab
+            Department of Computer Science and Engineering · International Islamic University Chittagong
           </h2>
           <p className="text-sm text-muted-ink">
-            Group AU-26 BM 04 (Raihan, Rudra, Jewel). Designed for classroom demonstrations,
-            reproducible benchmarks, and hands-on OS lab exercises.
+            Developed by Rudra Arindom Niloy, Ifthekar Uddin Jewel, and Raihan Mostafa Ohi.
+            Designed for classroom demonstrations, reproducible benchmarks, and hands-on OS lab exercises.
           </p>
         </div>
         <Link href="/demo" className="qx-btn-primary shrink-0">
